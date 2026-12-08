@@ -377,7 +377,9 @@ pub fn game_started(folder: &Path) {
             log::warn!("Launcher: cannot start the performance recording: {error}");
         }
     }
-    if !home.join("options.txt").exists() && config.language != i18n::LauncherLanguage::English {
+    if !config.game_home(folder).join("options.txt").exists()
+        && config.language != i18n::LauncherLanguage::English
+    {
         config.apply_language_to_game(folder);
     }
     // The theme and its motion came with Config::load.
