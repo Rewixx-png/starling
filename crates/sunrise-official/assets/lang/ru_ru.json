@@ -1,0 +1,12 @@
+{
+  "sunrise.extras.mod_audio_streams": "Аудиопотоки модов",
+  "sunrise.extras.mod_audio_streams.tooltip": "Позволяет модам воспроизводить собственный звук (голосовой чат, радио, плеер). Если выключено, звук модов не слышен.",
+  "sunrise.get_the_game.about": "Эту игру устанавливает и запускает лаунчер Sunrise. Сама по себе она не содержит файлов Minecraft, поэтому не может запуститься.",
+  "sunrise.get_the_game.button": "Скачать лаунчер",
+  "sunrise.get_the_game.download": "Скачайте лаунчер на %s и нажмите там «Играть».",
+  "sunrise.get_the_game.minecraft": "Для работы Sunrise нужна ваша копия Minecraft: Java Edition. Лаунчер выполнит вход и подготовит файлы игры из неё.",
+  "sunrise.get_the_game.title": "Запустите Sunrise из лаунчера",
+  "sunrise.mods.screen.sunrise.authors": "Участники проекта Sunrise",
+  "sunrise.mods.screen.sunrise.description": "Sunrise — реализация Minecraft: Java Edition на Rust. Моды из папки sunrise-mods расширяют игру.",
+  "sunrise.server.clients_only": "Этот сервер предназначен для клиента Sunrise: %s"
+}

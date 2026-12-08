@@ -19,16 +19,10 @@ on:
     types: [opened, synchronize, reopened]
   workflow_dispatch:
     inputs:
-      abi:
-        description: Which Android ABI to build (arm64-v8a by default, or all / another ABI)
-        type: choice
-        default: arm64-v8a
-        options:
-          - arm64-v8a
-          - all
-          - armeabi-v7a
-          - x86
-          - x86_64
+      all_abis:
+        description: Build all four Android ABIs instead of arm64-v8a only
+        type: boolean
+        default: false
       keep_symbols:
         description: Ship the library unstripped, for a profiler (simpleperf) to name its functions
         type: boolean
@@ -45,14 +39,31 @@ on:
         description: Also build packaging/android/wasm-probe, a wasm mod that says its hooks ran, as an artifact (arm64)
         type: boolean
         default: false
+      fast_profile:
+        description: Build with the fast profile, as releases and the mod store's bases (store-base.yml) do; a mod store library only links against a game built with the profile its base had
+        type: boolean
+        default: false
+      staged:
+        description: Build the arm64 game from its staged copy (tools/prebuilt_game.py stage), with a replacement slot in each function, as mixin mods and the store's bases need
+        type: boolean
+        default: true
+      game_build_id:
+        description: The game build the APK names to native mods (a full commit; empty, this one). A fix outside the mod API keeps the store's libraries of that build
+        type: string
+        default: ''
+      online:
+        description: The online-only Starling (the release under Sunrise; build_apk.py --online), APKs named starling[-preview]-online-...; off, Starling's own, which plays offline too
+        type: boolean
+        default: false
 permissions:
   contents: read
 env:
   RELEASE_BUILD: ${{ (github.repository == 'starling-client/starling' && (startsWith(github.ref, 'refs/tags/v') || inputs.release_key)) && 'true' || 'false' }}
   PREVIEW: ${{ !(github.repository == 'starling-client/starling' && (startsWith(github.ref, 'refs/tags/v') || inputs.release_key)) && 'true' || 'false' }}
 concurrency:
-  group: android-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+  # The online-only build (Split system) runs beside the other: one waiting run per group would drop it.
+  group: android-${{ github.event.pull_request.number || github.ref }}${{ inputs.online && '-online' || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   plan:
     runs-on: ubuntu-latest
@@ -60,24 +71,18 @@ jobs:
       matrix: ${{ steps.set.outputs.matrix }}
     steps:
       - id: set
-        env:
-          ABI: ${{ inputs.abi || (github.repository == 'starling-client/starling' && 'all' || 'arm64-v8a') }}
         run: |
-          case "$ABI" in
-            arm64-v8a)   m='[{"abi":"arm64-v8a","target":"aarch64-linux-android"}]' ;;
-            armeabi-v7a) m='[{"abi":"armeabi-v7a","target":"armv7-linux-androideabi"}]' ;;
-            x86)         m='[{"abi":"x86","target":"i686-linux-android"}]' ;;
-            x86_64)      m='[{"abi":"x86_64","target":"x86_64-linux-android"}]' ;;
-            *)           m='[{"abi":"arm64-v8a","target":"aarch64-linux-android"},{"abi":"armeabi-v7a","target":"armv7-linux-androideabi"},{"abi":"x86","target":"i686-linux-android"},{"abi":"x86_64","target":"x86_64-linux-android"}]' ;;
-          esac
-          echo "matrix=$m" >> "$GITHUB_OUTPUT"
+          if [[ "${{ github.ref }}" == refs/tags/v* ]] || [[ "${{ inputs.all_abis }}" == "true" ]]; then
+            echo 'matrix={"include":[{"abi":"arm64-v8a","target":"aarch64-linux-android"},{"abi":"armeabi-v7a","target":"armv7-linux-androideabi"},{"abi":"x86","target":"i686-linux-android"},{"abi":"x86_64","target":"x86_64-linux-android"}]}' >> "$GITHUB_OUTPUT"
+          else
+            echo 'matrix={"include":[{"abi":"arm64-v8a","target":"aarch64-linux-android"}]}' >> "$GITHUB_OUTPUT"
+          fi
 
   apk:
     needs: plan
     strategy:
       fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
     # The release key's environment, for a release build only (none otherwise).
     environment: ${{ (github.repository == 'starling-client/starling' && (startsWith(github.ref, 'refs/tags/v') || inputs.release_key)) && 'release' || '' }}
     runs-on: ubuntu-latest
@@ -99,7 +104,7 @@ jobs:
             "build-tools;35.0.0" "platforms;android-36" "ndk;28.2.13676358" > /dev/null
       - name: Install Rust for Android and cargo-ndk
         run: |
-          # The Rust Horizon pins (tools/ci/rust-version), as its CI and the launcher's native mods build with.
+          # The Rust Sunrise pins (tools/ci/rust-version), as its CI and the launcher's native mods build with.
           # rust-src: build_apk.py builds the std with the game (its TLS_FLAGS).
           bash tools/ci/rustup_install.sh --profile minimal --component rust-src --target ${{ matrix.target }}
           cargo install cargo-ndk --version 3.5.4 --locked
@@ -107,25 +112,24 @@ jobs:
         with:
           shared-key: android-${{ matrix.abi }}
           save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/android' || github.ref == 'refs/heads/starling' }}
-      - name: Unpack the signing key
+      - name: Unpack the signing keystore
         env:
           KEYSTORE: ${{ secrets.STARLING_KEYSTORE_BASE64 }}
-          ALIAS: ${{ secrets.STARLING_KEY_ALIAS }}
         run: |
-          if [ -z "$KEYSTORE" ]; then
-            if [ "$RELEASE_BUILD" = "true" ]; then
-              echo "STARLING_KEYSTORE_BASE64 is not set"
-              exit 1
-            fi
-            exit 0
+          if [ -n "$KEYSTORE" ]; then
+            echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/starling-release.jks"
+            echo "SUNRISE_ANDROID_KEYSTORE=$RUNNER_TEMP/starling-release.jks" >> "$GITHUB_ENV"
+            echo "HAS_RELEASE_KEYSTORE=true" >> "$GITHUB_ENV"
+          elif [ "${{ env.RELEASE_BUILD }}" = "true" ]; then
+            echo "STARLING_KEYSTORE_BASE64 is not set"
+            exit 1
+          else
+            echo "HAS_RELEASE_KEYSTORE=false" >> "$GITHUB_ENV"
           fi
-          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/starling-release.p12"
-          echo "HORIZON_ANDROID_KEYSTORE=$RUNNER_TEMP/starling-release.p12" >> "$GITHUB_ENV"
-          echo "HORIZON_ANDROID_KEY_ALIAS=${ALIAS:-starling}" >> "$GITHUB_ENV"
       # The fast profile's 16 codegen units of the game's crate took more than the runner's 16 GB, and the runner
       # went: swap, on the large temporary disk where there is one, and three units at a time instead of four.
       - name: Make room for the release build
-        if: env.RELEASE_BUILD == 'true'
+        if: env.RELEASE_BUILD == 'true' || inputs.fast_profile
         run: |
           sudo swapoff -a || true
           where=/mnt size=20G
@@ -139,7 +143,7 @@ jobs:
           echo "CARGO_BUILD_JOBS=3" >> "$GITHUB_ENV"
       # Where build_apk.py keeps its debug key (alias horizon-debug, password android).
       - name: Unpack the debug key
-        if: env.RELEASE_BUILD != 'true' && env.HORIZON_ANDROID_KEYSTORE == ''
+        if: env.HAS_RELEASE_KEYSTORE != 'true'
         env:
           KEYSTORE: ${{ secrets.STARLING_DEBUG_KEYSTORE_BASE64 }}
         run: |
@@ -149,6 +153,23 @@ jobs:
       # Compile v2: the arm64 APK's game is a set of Rust libraries (the mod API's crates and the mod host among
       # them), so a native mod plays from a small library of its own beside them, which mod-builds' store builds
       # for this commit and profile (its store-base.yml runs this same build). The other ABIs have no store.
+      # The checkout becomes the staged copy (the slots and functions.json, internals.json, loops.json beside the source);
+      # its .git stays, so build_apk.py still names the commit.
+      - name: The staged game
+        # Every arm64 build but a dispatch that turns it off: the store's bases are staged (store_base.sh), and a mod
+        # library built beside one loads only in a game built the same way.
+        if: (github.event_name != 'workflow_dispatch' || inputs.staged) && matrix.abi == 'arm64-v8a'
+        run: |
+          staged=$(python3 tools/prebuilt_game.py stage "$RUNNER_TEMP/staging" --widen | tail -1)
+          rsync -a --delete --exclude .git --exclude target "$staged/" ./
+          ls functions.json internals.json loops.json
+      - name: The game build native mods are made for
+        if: inputs.game_build_id != ''
+        env:
+          GAME_BUILD_ID: ${{ inputs.game_build_id }}
+        run: |
+          [[ "$GAME_BUILD_ID" =~ ^[0-9a-f]{40}$ ]] || { echo "Not a full commit: $GAME_BUILD_ID"; exit 1; }
+          echo "SUNRISE_GAME_BUILD_ID=$GAME_BUILD_ID" >> "$GITHUB_ENV"
       - name: The game and the mod API as dylibs
         if: matrix.abi == 'arm64-v8a' && !inputs.native_mods
         run: python3 tools/android_native_sdk.py prepare
@@ -156,11 +177,12 @@ jobs:
         env:
           RUSTFLAGS: ${{ matrix.abi == 'arm64-v8a' && !inputs.native_mods && '-C prefer-dynamic' || '' }}
           ABI: ${{ matrix.abi }}
-          HORIZON_ANDROID_STORE_PASSWORD: ${{ secrets.STARLING_STORE_PASSWORD }}
-          HORIZON_ANDROID_KEY_PASSWORD: ${{ secrets.STARLING_KEY_PASSWORD }}
+          SUNRISE_ANDROID_KEY_ALIAS: ${{ env.HAS_RELEASE_KEYSTORE == 'true' && secrets.STARLING_KEY_ALIAS || 'horizon-debug' }}
+          SUNRISE_ANDROID_STORE_PASSWORD: ${{ secrets.STARLING_STORE_PASSWORD }}
+          SUNRISE_ANDROID_KEY_PASSWORD: ${{ secrets.STARLING_KEY_PASSWORD }}
           MODS: ${{ inputs.native_mods }}
-          PROFILE: ${{ env.RELEASE_BUILD == 'true' && 'fast' || 'quick' }}
-          VARIANT: ${{ env.PREVIEW == 'true' && '--preview' || '' }}
+          PROFILE: ${{ (env.RELEASE_BUILD == 'true' || inputs.fast_profile) && 'fast' || 'quick' }}
+          VARIANT: ${{ env.PREVIEW == 'true' && '--preview' || '' }} ${{ inputs.online && '--online' || '' }}
         # Releases with the fast profile (fewer codegen units: a little quicker in game). With native mods, the APK
         # native_build.sh makes, named after them.
         run: |
@@ -195,16 +217,16 @@ jobs:
           path: target/android/lib*-symbols.so
           if-no-files-found: ignore
           retention-days: 90
-      # With the cargo-horizon-mod and the Rust build_apk.py built the wasm std with (build_apk.py `wasm_std`).
+      # With the cargo-sunrise-mod and the Rust build_apk.py built the wasm std with (build_apk.py `wasm_std`).
       - name: Build the wasm probe mod
         if: inputs.wasm_probe && matrix.abi == 'arm64-v8a'
         working-directory: packaging/android/wasm-probe
-        run: ../../../target/debug/cargo-horizon-mod horizon-mod build --wasm
+        run: ../../../target/debug/cargo-sunrise-mod sunrise-mod build --wasm
       - uses: actions/upload-artifact@v4
         if: inputs.wasm_probe && matrix.abi == 'arm64-v8a'
         with:
           name: starling-wasm-probe
-          path: packaging/android/wasm-probe/target/horizon-mod/*.hmod
+          path: packaging/android/wasm-probe/target/sunrise-mod/*.smod
           if-no-files-found: error
 
   release:
