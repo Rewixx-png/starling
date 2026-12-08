@@ -74,9 +74,11 @@ impl RenderScale {
             .trim_end_matches('%')
             .trim()
             .parse::<u32>()
-            .map_err(|_| "Enter a whole percentage from 25 to 200")?;
+            .map_err(|_| crate::ha_launcher::i18n::tr("Enter a whole percentage from 25 to 200"))?;
         if !(25..=200).contains(&percent) {
-            return Err("Enter a percentage from 25 to 200");
+            return Err(crate::ha_launcher::i18n::tr(
+                "Enter a percentage from 25 to 200",
+            ));
         }
         Ok(Self(percent))
     }

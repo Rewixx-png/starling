@@ -109,11 +109,12 @@ impl SignIn {
                 verification_uri: link,
             }),
             State::SignedIn(account) => SignInState::Done(Ok(account)),
-            State::OfflineProfile(name) => {
-                SignInState::Done(Err(format!("Playing offline as {name}")))
-            }
+            State::OfflineProfile(name) => SignInState::Done(Err(crate::ha_launcher::i18n::trf(
+                "Playing offline as {name}",
+                &[("name", &name)],
+            ))),
             State::Failed(reason) => SignInState::Done(Err(crate::lang::get(&reason))),
-            State::Offline => SignInState::Done(Err("Signed out".into())),
+            State::Offline => SignInState::Done(Err(crate::ha_launcher::i18n::tr("Signed out").into())),
             State::Starting | State::Resuming | State::Progress(_) => SignInState::Starting,
         }
     }

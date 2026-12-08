@@ -1,4 +1,5 @@
 //! Allowlisted document tree, independent of Android and the running game.
+use crate::ha_launcher::i18n::{tr, trf};
 use serde_json::{Value, json};
 use std::{
     fs::{self, File, OpenOptions},
@@ -592,24 +593,24 @@ pub fn is_protected_root_folder(rel_path: &str) -> bool {
 pub fn validate_entry_name(name: &str) -> Result<(), String> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
-        return Err("Name cannot be empty.".into());
+        return Err(tr("Name cannot be empty.").into());
     }
     if trimmed == "." || trimmed == ".." || trimmed.contains("..") {
-        return Err("Path traversal ('..') is not allowed.".into());
+        return Err(tr("Path traversal ('..') is not allowed.").into());
     }
     if trimmed.starts_with('.') {
-        return Err("Hidden or system names starting with '.' are not allowed.".into());
+        return Err(tr("Hidden or system names starting with '.' are not allowed.").into());
     }
     if trimmed.len() > 200 {
-        return Err("Name is too long.".into());
+        return Err(tr("Name is too long.").into());
     }
     if trimmed.chars().any(|c| {
         c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
     }) {
-        return Err("Name cannot contain slashes or special path characters.".into());
+        return Err(tr("Name cannot contain slashes or special path characters.").into());
     }
     if is_protected_system_name(trimmed) {
-        return Err("This name is reserved by the Horizon launcher.".into());
+        return Err(tr("This name is reserved by the Horizon launcher.").into());
     }
     Ok(())
 }
@@ -617,7 +618,7 @@ pub fn validate_entry_name(name: &str) -> Result<(), String> {
 fn verify_no_symlinks(home: &Path, target: &Path) -> Result<(), String> {
     let rel = target
         .strip_prefix(home)
-        .map_err(|_| "Path escapes the Horizon home directory.".to_owned())?;
+        .map_err(|_| tr("Path escapes the Horizon home directory.").to_owned())?;
     let mut cur = home.to_path_buf();
     for part in rel.components() {
         use std::path::Component;
@@ -625,16 +626,20 @@ fn verify_no_symlinks(home: &Path, target: &Path) -> Result<(), String> {
             Component::Normal(seg) => {
                 let seg_str = seg.to_string_lossy();
                 if seg_str == ".local" {
-                    return Err("Access to internal engine storage (.local) is restricted.".into());
+                    return Err(
+                        tr("Access to internal engine storage (.local) is restricted.").into(),
+                    );
                 }
                 cur.push(seg);
             }
             Component::CurDir => continue,
-            _ => return Err("Path traversal outside profile directory is forbidden.".into()),
+            _ => {
+                return Err(tr("Path traversal outside profile directory is forbidden.").into());
+            }
         }
         match fs::symlink_metadata(&cur) {
             Ok(meta) if meta.file_type().is_symlink() => {
-                return Err("Symbolic links are not permitted in Horizon directories.".into());
+                return Err(tr("Symbolic links are not permitted in Horizon directories.").into());
             }
             Ok(_) => {}
             Err(e) if e.kind() == ErrorKind::NotFound => {}
@@ -683,7 +688,7 @@ pub fn ensure_fm_dirs(home: &Path, profile_root: &Path) {
 
 pub fn classify_entry_kind(path: &Path, is_dir: bool) -> String {
     if is_dir {
-        return "Folder".into();
+        return tr("Folder").into();
     }
     match path
         .extension()
@@ -691,25 +696,28 @@ pub fn classify_entry_kind(path: &Path, is_dir: bool) -> String {
         .map(|s| s.to_ascii_lowercase())
         .as_deref()
     {
-        Some("hmod") => "Horizon Mod (.hmod)".into(),
-        Some("hnmod") => "Native Mod (.hnmod)".into(),
-        Some("jar") => "Java Mod (.jar)".into(),
-        Some("hshader") => "Horizon Shader (.hshader)".into(),
-        Some("zip") => "Archive / Pack (.zip)".into(),
-        Some("png") => "PNG Image (.png)".into(),
-        Some("json") => "JSON Config (.json)".into(),
-        Some("jsonl") => "Telemetry Log (.jsonl)".into(),
-        Some("toml") => "TOML Config (.toml)".into(),
-        Some("txt" | "cfg" | "properties") => "Text Config (.txt)".into(),
-        Some("dat" | "mca" | "mcr") => "World Data".into(),
-        Some(ext) => format!("{} File (.{ext})", ext.to_ascii_uppercase()),
-        None => "File".into(),
+        Some("hmod") => tr("Horizon Mod (.hmod)").into(),
+        Some("hnmod") => tr("Native Mod (.hnmod)").into(),
+        Some("jar") => tr("Java Mod (.jar)").into(),
+        Some("hshader") => tr("Horizon Shader (.hshader)").into(),
+        Some("zip") => tr("Archive / Pack (.zip)").into(),
+        Some("png") => tr("PNG Image (.png)").into(),
+        Some("json") => tr("JSON Config (.json)").into(),
+        Some("jsonl") => tr("Telemetry Log (.jsonl)").into(),
+        Some("toml") => tr("TOML Config (.toml)").into(),
+        Some("txt" | "cfg" | "properties") => tr("Text Config (.txt)").into(),
+        Some("dat" | "mca" | "mcr") => tr("World Data").into(),
+        Some(ext) => trf(
+            "{upper} File (.{ext})",
+            &[("upper", &ext.to_ascii_uppercase()), ("ext", ext)],
+        ),
+        None => tr("File").into(),
     }
 }
 
 pub fn format_timestamp_utc(secs: u64) -> String {
     if secs == 0 {
-        return "Unknown".into();
+        return tr("Unknown").into();
     }
     let days = secs / 86_400;
     let rem = secs % 86_400;
@@ -738,7 +746,7 @@ pub fn list_fm_dir(
     let dir_path = resolve_fm_path(home, profile_root, clean_rel)?;
     let meta = fs::symlink_metadata(&dir_path).map_err(|e| e.to_string())?;
     if meta.file_type().is_symlink() || !meta.is_dir() {
-        return Err("Target path is not a valid directory.".into());
+        return Err(tr("Target path is not a valid directory.").into());
     }
     let mut entries = Vec::new();
     let mut seen_names = std::collections::BTreeSet::new();
@@ -816,7 +824,7 @@ pub fn list_fm_dir(
                 is_dir: true,
                 size_bytes: count,
                 modified_secs,
-                kind_label: "Folder".into(),
+                kind_label: tr("Folder").into(),
             });
         }
     }
@@ -845,9 +853,9 @@ pub fn fm_mkdir(
     };
     let target = resolve_fm_path(home, profile_root, &new_rel)?;
     if target.exists() {
-        return Err(format!(
-            "'{}' already exists in this folder.",
-            folder_name.trim()
+        return Err(trf(
+            "'{name}' already exists in this folder.",
+            &[("name", folder_name.trim())],
         ));
     }
     fs::create_dir(&target).map_err(|e| e.to_string())?;
@@ -862,12 +870,12 @@ pub fn fm_rename(
 ) -> Result<String, String> {
     let clean_target = target_rel.trim().trim_matches('/');
     if is_protected_root_folder(clean_target) {
-        return Err("Built-in profile root folders cannot be renamed.".into());
+        return Err(tr("Built-in profile root folders cannot be renamed.").into());
     }
     validate_entry_name(new_name)?;
     let src_path = resolve_fm_path(home, profile_root, clean_target)?;
     if !src_path.exists() {
-        return Err("The selected item no longer exists.".into());
+        return Err(tr("The selected item no longer exists.").into());
     }
     let parent_rel = clean_target.rsplit_once('/').map(|(p, _)| p).unwrap_or("");
     let dst_rel = if parent_rel.is_empty() {
@@ -880,9 +888,9 @@ pub fn fm_rename(
         return Ok(dst_rel);
     }
     if dst_path.exists() {
-        return Err(format!(
-            "An item named '{}' already exists.",
-            new_name.trim()
+        return Err(trf(
+            "An item named '{name}' already exists.",
+            &[("name", new_name.trim())],
         ));
     }
     fs::rename(&src_path, &dst_path).map_err(|e| e.to_string())?;
@@ -892,7 +900,7 @@ pub fn fm_rename(
 fn verify_tree_no_symlinks(dir: &Path) -> Result<(), String> {
     let meta = fs::symlink_metadata(dir).map_err(|e| e.to_string())?;
     if meta.file_type().is_symlink() {
-        return Err("Refusing to operate on symbolic links.".into());
+        return Err(tr("Refusing to operate on symbolic links.").into());
     }
     if meta.is_dir() {
         for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
@@ -900,7 +908,7 @@ fn verify_tree_no_symlinks(dir: &Path) -> Result<(), String> {
             let path = entry.path();
             let sm = fs::symlink_metadata(&path).map_err(|e| e.to_string())?;
             if sm.file_type().is_symlink() {
-                return Err("Directory contains a symbolic link.".into());
+                return Err(tr("Directory contains a symbolic link.").into());
             }
             if sm.is_dir() {
                 verify_tree_no_symlinks(&path)?;
@@ -916,19 +924,25 @@ pub fn fm_delete(
     target_rels: &[String],
 ) -> Result<usize, String> {
     if target_rels.is_empty() {
-        return Err("No items selected to delete.".into());
+        return Err(tr("No items selected to delete.").into());
     }
     let mut deleted = 0usize;
     for rel in target_rels {
         let clean = rel.trim().trim_matches('/');
         if is_protected_root_folder(clean) {
-            return Err(format!("Cannot delete protected folder '{clean}'."));
+            return Err(trf(
+                "Cannot delete protected folder '{name}'.",
+                &[("name", clean)],
+            ));
         }
         let path = resolve_fm_path(home, profile_root, clean)?;
         if let Some(fname) = path.file_name().and_then(|s| s.to_str())
             && is_protected_system_name(fname)
         {
-            return Err(format!("Cannot delete protected launcher file '{fname}'."));
+            return Err(trf(
+                "Cannot delete protected launcher file '{name}'.",
+                &[("name", fname)],
+            ));
         }
         let meta = match fs::symlink_metadata(&path) {
             Ok(m) => m,
@@ -936,7 +950,7 @@ pub fn fm_delete(
             Err(e) => return Err(e.to_string()),
         };
         if meta.file_type().is_symlink() {
-            return Err("Refusing to delete a symbolic link.".into());
+            return Err(tr("Refusing to delete a symbolic link.").into());
         }
         if meta.is_dir() {
             verify_tree_no_symlinks(&path)?;
@@ -971,7 +985,7 @@ pub fn unique_destination_path(dest_dir: &Path, original_name: &str) -> Result<P
             return Ok(candidate);
         }
     }
-    Err("Too many duplicate filenames in destination folder.".into())
+    Err(tr("Too many duplicate filenames in destination folder.").into())
 }
 
 fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
@@ -984,7 +998,7 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
         let child_dst = dst.join(child_name);
         let meta = fs::symlink_metadata(&child_src).map_err(|e| e.to_string())?;
         if meta.file_type().is_symlink() {
-            return Err("Refusing to copy symbolic link.".into());
+            return Err(tr("Refusing to copy symbolic link.").into());
         }
         if meta.is_dir() {
             copy_dir_recursive(&child_src, &child_dst)?;
@@ -1003,29 +1017,36 @@ pub fn fm_paste(
     dest_rel_dir: &str,
 ) -> Result<usize, String> {
     if sources.is_empty() {
-        return Err("Clipboard is empty.".into());
+        return Err(tr("Clipboard is empty.").into());
     }
     let dest_dir = resolve_fm_path(home, profile_root, dest_rel_dir)?;
     let dest_meta = fs::symlink_metadata(&dest_dir).map_err(|e| e.to_string())?;
     if !dest_meta.is_dir() || dest_meta.file_type().is_symlink() {
-        return Err("Destination is not a valid folder.".into());
+        return Err(tr("Destination is not a valid folder.").into());
     }
     let mut count = 0usize;
     for src in sources {
         verify_no_symlinks(home, src)?;
         let src_meta = fs::symlink_metadata(src).map_err(|e| e.to_string())?;
         if src_meta.file_type().is_symlink() {
-            return Err("Refusing to copy or move symbolic links.".into());
+            return Err(tr("Refusing to copy or move symbolic links.").into());
         }
         let Some(fname) = src.file_name().and_then(|s| s.to_str()) else {
             continue;
         };
         validate_entry_name(fname)?;
         if src_meta.is_dir() && (dest_dir == *src || dest_dir.starts_with(src)) {
-            return Err(format!(
-                "Cannot {} folder '{fname}' into itself or its own subfolder.",
-                if is_cut { "move" } else { "copy" }
-            ));
+            return Err(if is_cut {
+                trf(
+                    "Cannot move folder '{name}' into itself or its own subfolder.",
+                    &[("name", fname)],
+                )
+            } else {
+                trf(
+                    "Cannot copy folder '{name}' into itself or its own subfolder.",
+                    &[("name", fname)],
+                )
+            });
         }
         if is_cut && src.parent() == Some(dest_dir.as_path()) {
             count += 1;
@@ -1061,14 +1082,14 @@ pub fn fm_details(
     let path = resolve_fm_path(home, profile_root, clean)?;
     let meta = fs::symlink_metadata(&path).map_err(|e| e.to_string())?;
     if meta.file_type().is_symlink() {
-        return Err("Refusing to inspect symbolic link.".into());
+        return Err(tr("Refusing to inspect symbolic link.").into());
     }
     let is_dir = meta.is_dir();
     let name = path
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or(if clean.is_empty() {
-            "Profile Root"
+            tr("Profile Root")
         } else {
             clean
         })
@@ -1100,8 +1121,12 @@ pub fn fm_details(
             }
         }
         size_bytes = total_bytes;
-        preview_lines.push(format!(
-            "Contains {dirs_count} folder(s) and {files_count} file(s)."
+        preview_lines.push(trf(
+            "Contains {dirs} folder(s) and {files} file(s).",
+            &[
+                ("dirs", &dirs_count.to_string()),
+                ("files", &files_count.to_string()),
+            ],
         ));
     } else {
         let ext = path
@@ -1134,13 +1159,13 @@ pub fn fm_details(
                         preview_lines.push(line.chars().take(120).collect());
                     }
                     if preview_lines.is_empty() {
-                        preview_lines.push("(Empty text file)".into());
+                        preview_lines.push(tr("(Empty text file)").into());
                     }
                 }
             }
         } else {
             preview_lines.push(
-                "Binary file (text preview is enabled for .txt, .toml, and .json files).".into(),
+                tr("Binary file (text preview is enabled for .txt, .toml, and .json files).").into(),
             );
         }
     }

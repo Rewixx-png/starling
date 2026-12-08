@@ -24,12 +24,13 @@ impl Sort {
         Sort::Updated,
     ];
     pub fn label(self) -> &'static str {
+        use crate::ha_launcher::i18n::tr;
         match self {
-            Sort::Relevance => "Relevance",
-            Sort::Downloads => "Downloads",
-            Sort::Follows => "Follows",
-            Sort::Newest => "Newest",
-            Sort::Updated => "Updated",
+            Sort::Relevance => tr("Relevance"),
+            Sort::Downloads => tr("Downloads"),
+            Sort::Follows => tr("Follows"),
+            Sort::Newest => tr("Newest"),
+            Sort::Updated => tr("Updated"),
         }
     }
     /// Modrinth's `index`.
@@ -63,9 +64,10 @@ pub enum Environment {
 impl Environment {
     pub const ALL: [Environment; 2] = [Environment::Client, Environment::Server];
     pub fn label(self) -> &'static str {
+        use crate::ha_launcher::i18n::tr;
         match self {
-            Environment::Client => "Client",
-            Environment::Server => "Server",
+            Environment::Client => tr("Client"),
+            Environment::Server => tr("Server"),
         }
     }
 }
@@ -194,15 +196,19 @@ pub fn modrinth_details(project: &Value, members: &Value) -> Details {
     ] {
         if let Some(url) = project[key].as_str().and_then(https) {
             links.push(Link {
-                label: label.into(),
+                label: crate::ha_launcher::i18n::tr(label).into(),
                 url,
             });
         }
     }
     for d in project["donation_urls"].as_array().into_iter().flatten() {
         if let Some(url) = d["url"].as_str().and_then(https) {
+            let platform = text(&d["platform"]);
             links.push(Link {
-                label: format!("Donate ({})", text(&d["platform"])),
+                label: crate::ha_launcher::i18n::trf(
+                    "Donate ({platform})",
+                    &[("platform", &platform)],
+                ),
                 url,
             });
         }

@@ -1,4 +1,5 @@
 //! Local add-on files. Imports remain archives: no untrusted path is extracted.
+use crate::ha_launcher::i18n::{tr, trf};
 use std::{
     collections::HashSet,
     io::{self, Read},
@@ -22,9 +23,9 @@ impl Kind {
     }
     pub fn label(self) -> &'static str {
         match self {
-            Self::Mods => "Mods",
-            Self::Packs => "Resource Packs",
-            Self::Shaders => "Shaders",
+            Self::Mods => tr("Mods"),
+            Self::Packs => tr("Resource Packs"),
+            Self::Shaders => tr("Shaders"),
         }
     }
     pub fn accepts(self, name: &str) -> bool {
@@ -58,20 +59,20 @@ pub fn validate(
 ) -> crate::ha_launcher::client::Result<bool> {
     if !plain_name(name) || !kind.accepts(name) {
         return Err(
-            "Choose a ZIP pack, .hshader shader pack or sandboxed .hmod matching this folder"
+            tr("Choose a ZIP pack, .hshader shader pack or sandboxed .hmod matching this folder")
                 .into(),
         );
     }
     let file = std::fs::File::open(path)?;
     if kind == Kind::Mods && file.metadata()?.len() > 32 << 20 {
-        return Err("Horizon mod exceeds 32 MiB".into());
+        return Err(tr("Horizon mod exceeds 32 MiB").into());
     }
     if file.metadata()?.len() > MAX_INPUT {
-        return Err("Import exceeds 256 MiB".into());
+        return Err(tr("Import exceeds 256 MiB").into());
     }
     let mut zip = zip::ZipArchive::new(file)?;
     if zip.len() > 32768 {
-        return Err("Archive contains too many files".into());
+        return Err(tr("Archive contains too many files").into());
     }
     let mut names = HashSet::new();
     let mut total = 0u64;
@@ -82,7 +83,7 @@ pub fn validate(
     let mut buffer = [0u8; 65536];
     for i in 0..zip.len() {
         if cancelled() {
-            return Err("Import cancelled".into());
+            return Err(tr("Import cancelled").into());
         }
         let mut entry = zip.by_index(i)?;
         let raw = entry.name()?.into_owned();
@@ -95,13 +96,13 @@ pub fn validate(
             || !names.insert(raw.clone())
             || entry.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000)
         {
-            return Err("Archive contains an unsafe or duplicate path".into());
+            return Err(tr("Archive contains an unsafe or duplicate path").into());
         }
         total = total
             .checked_add(entry.size())
-            .ok_or("Archive size overflow")?;
+            .ok_or(tr("Archive size overflow"))?;
         if total > MAX_EXPANDED || kind == Kind::Mods && total > 64 << 20 {
-            return Err("Expanded archive exceeds 512 MiB".into());
+            return Err(tr("Expanded archive exceeds 512 MiB").into());
         }
         pack |= raw == "pack.mcmeta";
         native_shader |= raw == "horizon-shaders.toml";
@@ -114,13 +115,13 @@ pub fn validate(
         manifest |= raw == "horizon-mod.toml";
         let expected = entry.size();
         if raw == "pack.mcmeta" && expected > 1 << 20 {
-            return Err("Pack metadata is too large".into());
+            return Err(tr("Pack metadata is too large").into());
         }
         let mut metadata = Vec::new();
         let mut actual = 0u64;
         while !entry.is_dir() {
             if cancelled() {
-                return Err("Import cancelled".into());
+                return Err(tr("Import cancelled").into());
             }
             let n = entry.read(&mut buffer)?;
             if n == 0 {
@@ -131,18 +132,18 @@ pub fn validate(
                 metadata.extend_from_slice(&buffer[..n]);
             }
             if actual > expected || actual > MAX_EXPANDED {
-                return Err("Archive size mismatch".into());
+                return Err(tr("Archive size mismatch").into());
             }
         }
         if !entry.is_dir() && actual != expected {
-            return Err("Incomplete archive entry".into());
+            return Err(tr("Incomplete archive entry").into());
         }
         if raw == "pack.mcmeta"
             && !serde_json::from_slice::<serde_json::Value>(&metadata)?
                 .get("pack")
                 .is_some_and(|v| v.is_object())
         {
-            return Err("Resource pack metadata has no pack object".into());
+            return Err(tr("Resource pack metadata has no pack object").into());
         }
     }
     if !match kind {
@@ -150,9 +151,9 @@ pub fn validate(
         Kind::Shaders => shader,
         Kind::Mods => manifest,
     } {
-        return Err(format!(
-            "Archive is not a {} package (required files must be at the ZIP root)",
-            kind.label()
+        return Err(trf(
+            "Archive is not a {kind} package (required files must be at the ZIP root)",
+            &[("kind", kind.label())],
         )
         .into());
     }
@@ -160,7 +161,7 @@ pub fn validate(
         // Accept both sandboxed code and upstream content-only packages. The
         // shared parser requires mod.wasm unless the manifest grants registries.
         horizon_mod_package::Package::read(path)
-            .map_err(|e| format!("Invalid Horizon mod: {e}"))?;
+            .map_err(|e| trf("Invalid Horizon mod: {error}", &[("error", &e.to_string())]))?;
     }
     Ok(kind == Kind::Shaders && native_shader)
 }
@@ -175,7 +176,7 @@ pub fn copy_bounded(
         if !progress(total) {
             return Err(io::Error::new(
                 io::ErrorKind::Interrupted,
-                "Import cancelled",
+                tr("Import cancelled"),
             ));
         }
         let n = input.read(&mut buffer)?;
@@ -184,7 +185,7 @@ pub fn copy_bounded(
         }
         total += n as u64;
         if total > MAX_INPUT {
-            return Err(io::Error::other("Import exceeds 256 MiB"));
+            return Err(io::Error::other(tr("Import exceeds 256 MiB")));
         }
         output.write_all(&buffer[..n])?;
     }

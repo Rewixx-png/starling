@@ -133,7 +133,7 @@ impl Wardrobe {
                 if format!("{:x}", Sha256::digest(&bytes))
                     != "4c7b0468044bfecacc43d00a3a69335a834b73937688292c20d3988cae58248d"
                 {
-                    return Err("Official default skin checksum mismatch".into());
+                    return Err(tr("Official default skin checksum mismatch").into());
                 }
                 Ok(bytes)
             })();

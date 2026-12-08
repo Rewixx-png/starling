@@ -207,8 +207,11 @@ pub fn summary(home: &Path) -> String {
         .ok()
         .and_then(|b| serde_json::from_slice::<Value>(&b).ok());
     match previous {
-        Some(v) if v["clean_exit"] != true => format!("No completion record for the previous session; last phase: {}. Android may stop background apps without a completion record. This alone does not indicate a crash.", v["phase"].as_str().unwrap_or("unknown")),
-        _ => "Export one diagnostic ZIP to send with your report. It includes local logs, Android exit history and retained performance recordings. Review before sharing.".into(),
+        Some(v) if v["clean_exit"] != true => crate::android_i18n::trf(
+            "No completion record for the previous session; last phase: {phase}. Android may stop background apps without a completion record. This alone does not indicate a crash.",
+            &[("phase", v["phase"].as_str().unwrap_or("unknown"))],
+        ),
+        _ => crate::android_i18n::tr("Export one diagnostic ZIP to send with your report. It includes local logs, Android exit history and retained performance recordings. Review before sharing.").into(),
     }
 }
 /// Best-effort redaction, not a promise that arbitrary third-party text is public.

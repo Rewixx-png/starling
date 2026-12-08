@@ -98,7 +98,7 @@ fn save_file(file: &Path, report: bool) -> std::result::Result<(), String> {
     });
     let Some(request) = request else {
         PERMISSION_PENDING.store(false, Ordering::Relaxed);
-        return Err("Android could not open file export".into());
+        return Err(crate::ha_launcher::i18n::tr("Android could not open file export").into());
     };
     std::thread::Builder::new()
         .name("Screenshot gallery".into())
@@ -168,7 +168,7 @@ fn write(request: Request) -> Result<String> {
             if std::time::Instant::now() >= deadline {
                 PERMISSION_PENDING.store(false, Ordering::Relaxed);
                 return Err(
-                    "Allow storage access to export this file; the original remains in Horizon"
+                    crate::ha_launcher::i18n::tr("Allow storage access to export this file; the original remains in Horizon")
                         .into(),
                 );
             }
@@ -181,7 +181,7 @@ fn write(request: Request) -> Result<String> {
         .file
         .file_name()
         .and_then(|n| n.to_str())
-        .ok_or("Invalid screenshot name")?;
+        .ok_or(crate::ha_launcher::i18n::tr("Invalid screenshot name"))?;
     let mut row = JObject::null();
     let mut reserved_legacy: Option<PathBuf> = None;
     let result = (|| -> Result<String> {
@@ -274,7 +274,7 @@ fn write(request: Request) -> Result<String> {
             )?
             .l()?;
         if row.is_null() {
-            return Err("MediaStore did not create an image".into());
+            return Err(crate::ha_launcher::i18n::tr("MediaStore did not create an image").into());
         }
         let mode = JObject::from(env.new_string("w")?);
         let fd = env
@@ -287,7 +287,9 @@ fn write(request: Request) -> Result<String> {
             .l()?;
         let raw = env.call_method(&fd, "detachFd", "()I", &[])?.i()?;
         if raw < 0 {
-            return Err("MediaStore did not provide a writable file".into());
+            return Err(
+                crate::ha_launcher::i18n::tr("MediaStore did not provide a writable file").into(),
+            );
         }
         // detachFd transfers ownership to this File, including on copy failure.
         let mut output = unsafe { std::fs::File::from_raw_fd(raw) };
@@ -299,18 +301,27 @@ fn write(request: Request) -> Result<String> {
             pending(&mut env, &published, 0)?;
             env.call_method(request.resolver.as_obj(),"update","(Landroid/net/Uri;Landroid/content/ContentValues;Ljava/lang/String;[Ljava/lang/String;)I",&[JValue::Object(&row),JValue::Object(&published),JValue::Object(&JObject::null()),JValue::Object(&JObject::null())])?;
         }
-        Ok(format!(
-            "{} saved to {}/HorizonAndroid/{name}",
-            if request.report {
-                "Performance report"
-            } else {
-                "Screenshot"
-            },
-            if request.report {
-                "Download"
-            } else {
-                "Pictures"
-            }
+        Ok(crate::ha_launcher::i18n::trf(
+            "{kind} saved to {dir}/HorizonAndroid/{name}",
+            &[
+                (
+                    "kind",
+                    if request.report {
+                        crate::ha_launcher::i18n::tr("Performance report")
+                    } else {
+                        crate::ha_launcher::i18n::tr("Screenshot")
+                    },
+                ),
+                (
+                    "dir",
+                    if request.report {
+                        "Download"
+                    } else {
+                        "Pictures"
+                    },
+                ),
+                ("name", name),
+            ],
         ))
     })();
     if result.is_err() && !row.is_null() {

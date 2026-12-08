@@ -36,9 +36,13 @@ impl Launcher {
         self.catalog.editing = None;
         let device = if matches!(kind, Kind::Renderer) {
             self.renderer.as_ref().map(|r| {
-                format!(
-                    "GPU: {} / {} {}",
-                    r.info.name, r.info.driver, r.info.driver_info
+                trf(
+                    "GPU: {name} / {driver} {info}",
+                    &[
+                        ("name", &r.info.name),
+                        ("driver", &r.info.driver),
+                        ("info", &r.info.driver_info),
+                    ],
                 )
             })
         } else {
@@ -299,7 +303,7 @@ impl Launcher {
                     .enumerate()
                     .map(|(idx, meta)| {
                         let active = touch.preset_id.eq_ignore_ascii_case(&meta.id);
-                        let mut title = meta.name.clone();
+                        let mut title = tr(&meta.name).to_owned();
                         if meta.is_default {
                             title.push_str("  [");
                             title.push_str(tr("Protected"));
@@ -307,7 +311,7 @@ impl Launcher {
                         }
                         let sub = format!(
                             "{}  •  controls/{}/{}.json",
-                            meta.description,
+                            tr(&meta.description),
                             style.storage_subdir(),
                             meta.id
                         );

@@ -54,12 +54,13 @@ impl Kind {
     ];
 
     pub fn label(self) -> &'static str {
+        use crate::ha_launcher::i18n::tr;
         match self {
-            Kind::Mod => "Mods",
-            Kind::ResourcePack => "Resource packs",
-            Kind::Modpack => "Modpacks",
-            Kind::Shader => "Shader packs",
-            Kind::DataPack => "Data packs",
+            Kind::Mod => tr("Mods"),
+            Kind::ResourcePack => tr("Resource packs"),
+            Kind::Modpack => tr("Modpacks"),
+            Kind::Shader => tr("Shader packs"),
+            Kind::DataPack => tr("Data packs"),
         }
     }
 
@@ -111,10 +112,11 @@ impl Support {
     }
 
     pub fn label(&self) -> &'static str {
+        use crate::ha_launcher::i18n::tr;
         match self {
-            Support::Works => "Works",
-            Support::Partial(_) => "Partly",
-            Support::No(_) => "Doesn't run",
+            Support::Works => tr("Works"),
+            Support::Partial(_) => tr("Partly"),
+            Support::No(_) => tr("Doesn't run"),
         }
     }
 
@@ -296,7 +298,10 @@ pub fn support(kind: Kind, game_versions: &[String], loaders: &[String]) -> Supp
         return match newest_release(game_versions)
             .filter(|_| !game_versions.iter().any(|v| v == GAME))
         {
-            Some(other) => Support::No(format!("Made for Horizon on {other}.")),
+            Some(other) => Support::No(crate::ha_launcher::i18n::trf(
+                "Made for Horizon on {version}.",
+                &[("version", other)],
+            )),
             None => Support::Works,
         };
     }
@@ -305,37 +310,57 @@ pub fn support(kind: Kind, game_versions: &[String], loaders: &[String]) -> Supp
             if game_versions.iter().any(|v| v == GAME) {
                 Support::Works
             } else if let Some(newest) = newest_release(game_versions) {
-                Support::Partial(format!(
-                    "Made for {newest}: it loads with vanilla's compatibility warning, and \
-                     what changed since may look wrong."
-                ))
-            } else {
-                Support::Partial("Lists no Minecraft version.".into())
-            }
-        }
-        Kind::Modpack => {
-            Support::Partial("Horizon runs the mods it can port, from your own downloads.".into())
-        }
-        Kind::Shader => Support::No("Not one of Horizon's own shader packs.".into()),
-        Kind::DataPack => {
-            let made_for = match newest_release(game_versions) {
-                _ if game_versions.iter().any(|v| v == GAME) => String::new(),
-                Some(newest) => format!("Made for {newest}: the game may refuse it. "),
-                None => "Lists no Minecraft version. ".into(),
-            };
-            Support::Partial(format!("{made_for}{DATAPACK_SUPPORT}"))
-        }
-        Kind::Mod => {
-            if !loaders.iter().any(|l| java::LOADERS.contains(&l.as_str())) {
-                Support::No("Not a Fabric, NeoForge or Forge mod.".into())
-            } else if !game_versions.iter().any(|v| portable_version(v)) {
-                let newest = newest_release(game_versions).unwrap_or("an unknown version");
-                Support::No(format!(
-                    "Made for {newest}: Horizon ports mods made for 1.21 and later."
+                Support::Partial(crate::ha_launcher::i18n::trf(
+                    "Made for {version}: it loads with vanilla's compatibility warning, and what changed since may look wrong.",
+                    &[("version", newest)],
                 ))
             } else {
                 Support::Partial(
-                    "Not checked yet: the launcher reads its jar to say what of it ports.".into(),
+                    crate::ha_launcher::i18n::tr("Lists no Minecraft version.").into(),
+                )
+            }
+        }
+        Kind::Modpack => Support::Partial(
+            crate::ha_launcher::i18n::tr(
+                "Horizon runs the mods it can port, from your own downloads.",
+            )
+            .into(),
+        ),
+        Kind::Shader => Support::No(
+            crate::ha_launcher::i18n::tr("Not one of Horizon's own shader packs.").into(),
+        ),
+        Kind::DataPack => {
+            let made_for = match newest_release(game_versions) {
+                _ if game_versions.iter().any(|v| v == GAME) => String::new(),
+                Some(newest) => crate::ha_launcher::i18n::trf(
+                    "Made for {version}: the game may refuse it. ",
+                    &[("version", newest)],
+                ),
+                None => crate::ha_launcher::i18n::tr("Lists no Minecraft version. ").into(),
+            };
+            Support::Partial(format!(
+                "{made_for}{}",
+                crate::ha_launcher::i18n::tr(DATAPACK_SUPPORT)
+            ))
+        }
+        Kind::Mod => {
+            if !loaders.iter().any(|l| java::LOADERS.contains(&l.as_str())) {
+                Support::No(
+                    crate::ha_launcher::i18n::tr("Not a Fabric, NeoForge or Forge mod.").into(),
+                )
+            } else if !game_versions.iter().any(|v| portable_version(v)) {
+                let newest = newest_release(game_versions)
+                    .unwrap_or(crate::ha_launcher::i18n::tr("an unknown version"));
+                Support::No(crate::ha_launcher::i18n::trf(
+                    "Made for {version}: Horizon ports mods made for 1.21 and later.",
+                    &[("version", newest)],
+                ))
+            } else {
+                Support::Partial(
+                    crate::ha_launcher::i18n::tr(
+                        "Not checked yet: the launcher reads its jar to say what of it ports.",
+                    )
+                    .into(),
                 )
             }
         }

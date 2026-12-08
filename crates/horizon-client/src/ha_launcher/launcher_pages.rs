@@ -527,7 +527,7 @@ fn toggle(
         x,
         y + (h - 20.0) * 0.5,
         if on { my3_accent() } else { my3_muted() },
-        if on { "Enabled" } else { "Off" },
+        if on { tr("Enabled") } else { tr("Off") },
     );
     let track_x = x + w - 52.0;
     let track_y = y + (h - 26.0) * 0.5;
@@ -1340,7 +1340,14 @@ impl Launcher {
                     ("n", &(self.catalog.config.profile + 1).to_string()),
                 ],
             );
-            let sub_right = format!("{done_mib:.1} / {total_mib:.1} MiB ({:.0}%)", frac * 100.0);
+            let sub_right = trf(
+                "{done} / {total} MiB ({pct}%)",
+                &[
+                    ("done", &format!("{done_mib:.1}")),
+                    ("total", &format!("{total_mib:.1}")),
+                    ("pct", &format!("{:.0}", frac * 100.0)),
+                ],
+            );
             let stage = self.catalog.progress_stage();
             let step_idx = if frac < 0.15 {
                 0
@@ -1407,9 +1414,13 @@ impl Launcher {
                     "Minecraft 26.3 • Profile {n}",
                     &[("n", &(self.catalog.config.profile + 1).to_string())],
                 );
-                let sub_right = format!(
-                    "{done_mib:.1} / {total_mib:.1} MiB ({:.0}%)",
-                    overall * 100.0
+                let sub_right = trf(
+                    "{done} / {total} MiB ({pct}%)",
+                    &[
+                        ("done", &format!("{done_mib:.1}")),
+                        ("total", &format!("{total_mib:.1}")),
+                        ("pct", &format!("{:.0}", overall * 100.0)),
+                    ],
                 );
                 let stage_text = match progress.stage {
                     InstallStage::Download => tr("Downloading Java Edition 26.3 client.jar"),
@@ -4875,13 +4886,13 @@ impl Launcher {
                 let preset_label = trf(
                     "{preset} ({count} presets) v",
                     &[
-                        ("preset", &touch_cfg.preset_name),
+                        ("preset", tr(&touch_cfg.preset_name)),
                         ("count", &sys_presets.len().to_string()),
                     ],
                 );
                 let preset_sub = format!(
                     "{}  •  controls/{}/{}.json{}",
-                    touch_cfg.preset_description,
+                    tr(&touch_cfg.preset_description),
                     style.storage_subdir(),
                     touch_cfg.preset_id,
                     if touch_cfg.is_default_preset() {
@@ -4902,7 +4913,7 @@ impl Launcher {
                 let preset_row_title = trf("{style} Preset Selector", &[("style", sys_name)]);
                 let copy_title = trf(
                     "Copy {style} Preset ('{preset}')",
-                    &[("style", sys_name), ("preset", &touch_cfg.preset_name)],
+                    &[("style", sys_name), ("preset", tr(&touch_cfg.preset_name))],
                 );
                 let copy_btn_label = if self.catalog.editing == Some("profile_name")
                     && self.catalog.config.preset_edit_mode == "copy"
@@ -5592,7 +5603,7 @@ impl Launcher {
                         slug: (*id).to_owned(),
                         title: (*title).to_owned(),
                         summary: (*desc).to_owned(),
-                        author: "Horizon Built-in".into(),
+                        author: tr("Horizon Built-in").into(),
                         downloads: 0,
                         icon: None,
                         page: String::new(),
@@ -5855,7 +5866,8 @@ impl Launcher {
                     &game_home.join("horizon-touch.json"),
                 );
                 self.catalog.config.preset_edit_mode = "copy".into();
-                self.catalog.config.custom_profile_name = format!("{} Copy", touch.preset_name);
+                self.catalog.config.custom_profile_name =
+                    trf("{name} Copy", &[("name", tr(&touch.preset_name))]);
                 self.catalog.config.custom_profile_desc = touch.preset_description.clone();
                 self.catalog.editing = Some("profile_name");
                 crate::ha_launcher::platform::show(&self.catalog.config.custom_profile_name);
@@ -5892,7 +5904,8 @@ impl Launcher {
                     &game_home.join("horizon-touch.json"),
                 );
                 self.catalog.config.preset_edit_mode = "copy".into();
-                self.catalog.config.custom_profile_name = format!("{} Copy", touch.preset_name);
+                self.catalog.config.custom_profile_name =
+                    trf("{name} Copy", &[("name", tr(&touch.preset_name))]);
                 self.catalog.config.custom_profile_desc = touch.preset_description.clone();
                 self.catalog.editing = Some("profile_name");
                 crate::ha_launcher::platform::show(&self.catalog.config.custom_profile_name);

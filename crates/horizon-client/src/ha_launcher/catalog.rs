@@ -544,15 +544,15 @@ impl TransferTracker {
     }
     pub fn speed_label(&self) -> String {
         if self.paused {
-            return "0.0 MiB/s".into();
+            return tr("0.0 MiB/s").into();
         }
         let s = self.speed_mib_s.max(0.0);
         if s < 0.05 {
             tr("Calculating...").into()
         } else if s < 1.0 {
-            format!("{:.0} KiB/s", s * 1024.0)
+            trf("{speed} KiB/s", &[("speed", &format!("{:.0}", s * 1024.0))])
         } else {
-            format!("{s:.1} MiB/s")
+            trf("{speed} MiB/s", &[("speed", &format!("{s:.1}"))])
         }
     }
     pub fn eta_label(&self, done_mib: f64, total_mib: f64) -> String {
@@ -690,11 +690,17 @@ pub enum FmModal {
 
 pub fn format_file_size(bytes: u64) -> String {
     if bytes >= 1024 * 1024 {
-        format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0))
+        trf(
+            "{size} MiB",
+            &[("size", &format!("{:.1}", bytes as f64 / (1024.0 * 1024.0)))],
+        )
     } else if bytes >= 1024 {
-        format!("{:.1} KiB", bytes as f64 / 1024.0)
+        trf(
+            "{size} KiB",
+            &[("size", &format!("{:.1}", bytes as f64 / 1024.0))],
+        )
     } else {
-        format!("{bytes} B")
+        trf("{bytes} B", &[("bytes", &bytes.to_string())])
     }
 }
 
@@ -915,20 +921,20 @@ impl Catalog {
                 };
                 let size_bytes = entry.metadata().map(|m| m.len()).unwrap_or(0);
                 let badge = match kind {
-                    crate::ha_launcher::client::content_files::Kind::Mods => "MOD",
-                    crate::ha_launcher::client::content_files::Kind::Packs => "PACK",
-                    crate::ha_launcher::client::content_files::Kind::Shaders => "SHADER",
+                    crate::ha_launcher::client::content_files::Kind::Mods => tr("MOD"),
+                    crate::ha_launcher::client::content_files::Kind::Packs => tr("PACK"),
+                    crate::ha_launcher::client::content_files::Kind::Shaders => tr("SHADER"),
                 };
                 let ext_tag = if name.ends_with(".hmod") {
-                    "Horizon Mod (.hmod)"
+                    tr("Horizon Mod (.hmod)")
                 } else if name.ends_with(".jar") {
-                    "Java Mod (.jar)"
+                    tr("Java Mod (.jar)")
                 } else if name.ends_with(".hshader") {
-                    "Horizon Shader (.hshader)"
+                    tr("Horizon Shader (.hshader)")
                 } else if kind == crate::ha_launcher::client::content_files::Kind::Shaders {
-                    "Shader Pack (.zip)"
+                    tr("Shader Pack (.zip)")
                 } else {
-                    "Resource Pack (.zip)"
+                    tr("Resource Pack (.zip)")
                 };
                 let subtitle = format!("{ext_tag}  •  {}  •  {name}", format_file_size(size_bytes));
                 let clean_title = name
@@ -975,11 +981,13 @@ impl Catalog {
                     .unwrap_or(&file_name),
             );
             let size_bytes = std::fs::metadata(&full_path).map(|m| m.len()).unwrap_or(0);
-            let subtitle = format!(
-                "Mod Package ({})  •  {}  •  {}",
-                e.number,
-                format_file_size(size_bytes),
-                file_name
+            let subtitle = trf(
+                "Mod Package ({version})  •  {size}  •  {file}",
+                &[
+                    ("version", &e.number),
+                    ("size", &format_file_size(size_bytes)),
+                    ("file", &file_name),
+                ],
             );
             self.local.push(LocalItem {
                 kind: crate::ha_launcher::client::content_files::Kind::Mods,
@@ -987,7 +995,7 @@ impl Catalog {
                 title: format!("{} ({})", e.title, e.version),
                 enabled: on.enabled.contains(&mod_id) && !on.disabled.contains(&mod_id),
                 size_bytes,
-                badge: "MOD",
+                badge: tr("MOD"),
                 subtitle,
                 mod_id,
             });
@@ -1022,9 +1030,9 @@ impl Catalog {
                 let mod_id = package_mod_id(&entry.path(), &name);
                 let size_bytes = entry.metadata().map(|m| m.len()).unwrap_or(0);
                 let format = if name.ends_with(".hnmod") {
-                    "Horizon Native Mod (.hnmod)"
+                    tr("Horizon Native Mod (.hnmod)")
                 } else {
-                    "Horizon Native Mod (.hmod)"
+                    tr("Horizon Native Mod (.hmod)")
                 };
                 self.local.push(LocalItem {
                     kind: crate::ha_launcher::client::content_files::Kind::Mods,
@@ -1032,7 +1040,7 @@ impl Catalog {
                     title: mod_id.clone(),
                     enabled: on.enabled.contains(&mod_id) && !on.disabled.contains(&mod_id),
                     size_bytes,
-                    badge: "MOD",
+                    badge: tr("MOD"),
                     subtitle: format!("{format}  •  {}  •  {name}", format_file_size(size_bytes)),
                     mod_id,
                 });
@@ -1049,8 +1057,11 @@ impl Catalog {
                         title: b_title.to_owned(),
                         enabled: true,
                         size_bytes: 0,
-                        badge: "MOD",
-                        subtitle: format!("Built-in Horizon Mod  •  {b_desc}  •  {b_id}"),
+                        badge: tr("MOD"),
+                        subtitle: trf(
+                            "Built-in Horizon Mod  •  {desc}  •  {id}",
+                            &[("desc", b_desc), ("id", b_id)],
+                        ),
                         mod_id: b_id.to_owned(),
                     });
                 }
@@ -1446,7 +1457,7 @@ impl Catalog {
         }
         let reply = self.worker.as_ref().and_then(|rx| match rx.try_recv() {
             Ok(v) => Some(v),
-            Err(mpsc::TryRecvError::Disconnected) => Some(Err("Launcher worker stopped".into())),
+            Err(mpsc::TryRecvError::Disconnected) => Some(Err(tr("Launcher worker stopped").into())),
             Err(_) => None,
         });
         if let Some(reply) = reply {
@@ -1473,7 +1484,7 @@ impl Catalog {
             .as_ref()
             .and_then(|rx| match rx.try_recv() {
                 Ok(v) => Some(v),
-                Err(mpsc::TryRecvError::Disconnected) => Some(Err("Search worker stopped".into())),
+                Err(mpsc::TryRecvError::Disconnected) => Some(Err(tr("Search worker stopped").into())),
                 Err(_) => None,
             });
         if let Some(result) = result {
@@ -1709,7 +1720,7 @@ impl Catalog {
                     && let Ok((w, h, rgba)) = crate::ha_launcher::client::hud::decode(&path)
                 {
                     let label = if img.title.trim().is_empty() {
-                        format!("Screenshot {}", idx + 1)
+                        trf("Screenshot {n}", &[("n", &(idx + 1).to_string())])
                     } else {
                         img.title
                     };
@@ -1764,22 +1775,25 @@ impl Catalog {
             && items.is_empty()
             && self.config.shader_source == crate::ha_launcher::shader_catalog::Origin::Horizon
         {
-            "No Horizon shader packs match this search. Try another query or import a .hshader."
+            tr("No Horizon shader packs match this search. Try another query or import a .hshader.")
                 .into()
         } else if self.page == Page::Mods
             && self.config.mod_source == crate::ha_launcher::shader_catalog::Origin::Modrinth
         {
-            format!(
-                "{} Java mods - browsing only; this Rust client cannot run Java loaders",
-                items.len()
+            trf(
+                "{count} Java mods - browsing only; this Rust client cannot run Java loaders",
+                &[("count", &items.len().to_string())],
             )
         } else if self.page == Page::Mods {
-            format!(
-                "{} Horizon mods available (playhorizon.dev/mods) - select Install to download",
-                items.len()
+            trf(
+                "{count} Horizon mods available (playhorizon.dev/mods) - select Install to download",
+                &[("count", &items.len().to_string())],
             )
         } else {
-            format!("{} results - select Install to download", items.len())
+            trf(
+                "{count} results - select Install to download",
+                &[("count", &items.len().to_string())],
+            )
         };
         self.results = items;
     }
@@ -1834,13 +1848,13 @@ impl Catalog {
         let url = self.query.trim().to_owned();
         let game = self.config.game_home(home);
         self.downloading = Some((browser::SourceId::Horizon, "https-import".into()));
-        self.downloading_title = "Custom .hmod Package".into();
+        self.downloading_title = tr("Custom .hmod Package").into();
         self.downloading_size_mib = 2.4;
         self.paused.store(false, Ordering::Relaxed);
         self.cancelled.store(false, Ordering::Relaxed);
         *self.progress.lock().unwrap_or_else(|e| e.into_inner()) = 0.15;
         let progress = self.progress.clone();
-        self.job("Downloading sandboxed .hmod over HTTPS...", move || {
+        self.job(tr("Downloading sandboxed .hmod over HTTPS..."), move || {
             use std::io::Read;
             let mut bytes = Vec::new();
             ureq::AgentBuilder::new()
@@ -1856,7 +1870,7 @@ impl Catalog {
                 .read_to_end(&mut bytes)
                 .map_err(|e| e.to_string())?;
             if bytes.len() > 32 * 1024 * 1024 {
-                return Err("Horizon mod exceeds 32 MiB".into());
+                return Err(tr("Horizon mod exceeds 32 MiB").into());
             }
             *progress.lock().unwrap_or_else(|e| e.into_inner()) = 0.85;
             let dir = game.join("horizon-mods");
@@ -1873,9 +1887,9 @@ impl Catalog {
                 std::fs::rename(&stage, destination).map_err(|e| e.to_string())?;
                 *progress.lock().unwrap_or_else(|e| e.into_inner()) = 1.0;
                 Ok(Reply::Done(
-                    format!(
-                        "Installed {}. Enable it in Installed after reviewing its capabilities in game Mods.",
-                        package.manifest.name
+                    trf(
+                        "Installed {name}. Enable it in Installed after reviewing its capabilities in game Mods.",
+                        &[("name", &package.manifest.name)],
                     ),
                     crate::ha_launcher::client::content_files::Kind::Mods,
                 ))
@@ -1918,10 +1932,12 @@ impl Catalog {
         let paused = self.paused.clone();
         let cancelled = self.cancelled.clone();
         let status = match (project.kind, project.source) {
-            (Kind::Shader, browser::SourceId::Modrinth) => "Downloading shader pack ZIP...",
-            (Kind::Mod, browser::SourceId::Modrinth) => "Downloading and porting Modrinth mod...",
-            (Kind::Mod, _) => "Downloading Horizon mod package...",
-            _ => "Checking compatibility and downloading...",
+            (Kind::Shader, browser::SourceId::Modrinth) => tr("Downloading shader pack ZIP..."),
+            (Kind::Mod, browser::SourceId::Modrinth) => {
+                tr("Downloading and porting Modrinth mod...")
+            }
+            (Kind::Mod, _) => tr("Downloading Horizon mod package..."),
+            _ => tr("Checking compatibility and downloading..."),
         };
         self.job(status, move || {
             std::fs::create_dir_all(&game).map_err(|e| e.to_string())?;
@@ -1936,7 +1952,8 @@ impl Catalog {
                     *progress.lock().unwrap_or_else(|e| e.into_inner()) = p.clamp(0.0, 1.0);
                 }
             };
-            let source = browser::source(project.source).ok_or("Unsupported download source")?;
+            let source =
+                browser::source(project.source).ok_or(tr("Unsupported download source"))?;
             // A native mod waits in `horizon-native-mods/` for the game's Compile.
             let mut native = false;
             let count = if project.kind == Kind::Shader
@@ -1969,16 +1986,19 @@ impl Catalog {
                 }
             };
             if cancelled.load(Ordering::Relaxed) {
-                return Err("Download cancelled".into());
+                return Err(tr("Download cancelled").into());
             }
             Ok(Reply::Done(
                 if native {
-                    format!(
-                        "Installed {count} item(s). In the game, Options > Mods > Compile plays \
-                         the native mod."
+                    trf(
+                        "Installed {count} item(s). In the game, Options > Mods > Compile plays the native mod.",
+                        &[("count", &count.to_string())],
                     )
                 } else {
-                    format!("Installed {count} item(s). Open Play to load this profile.")
+                    trf(
+                        "Installed {count} item(s). Open Play to load this profile.",
+                        &[("count", &count.to_string())],
+                    )
                 },
                 match project.kind {
                     Kind::Mod => crate::ha_launcher::client::content_files::Kind::Mods,
@@ -2066,7 +2086,7 @@ impl Catalog {
                 let target = game.join(&item.file);
                 let meta = std::fs::symlink_metadata(&target).map_err(|e| e.to_string())?;
                 if meta.file_type().is_symlink() {
-                    return Err("Refusing a redirected content path".into());
+                    return Err(tr("Refusing a redirected content path").into());
                 }
                 if meta.is_dir() {
                     std::fs::remove_dir_all(&target).map_err(|e| e.to_string())?;
@@ -2092,7 +2112,7 @@ impl Catalog {
                 return Ok(());
             }
             if !crate::ha_launcher::client::content_files::plain_name(&item.file) {
-                return Err("Invalid content filename".into());
+                return Err(tr("Invalid content filename").into());
             }
             let dir = game.join(item.kind.folder());
             if std::fs::symlink_metadata(&dir)
@@ -2100,13 +2120,13 @@ impl Catalog {
                 .file_type()
                 .is_symlink()
             {
-                return Err("Refusing a redirected content directory".into());
+                return Err(tr("Refusing a redirected content directory").into());
             }
             let target = dir.join(&item.file);
             let meta = std::fs::symlink_metadata(&target).map_err(|e| e.to_string())?;
             if !meta.is_file() || meta.file_type().is_symlink() {
                 return Err(
-                    "Only an explicitly selected regular add-on file can be removed".into(),
+                    tr("Only an explicitly selected regular add-on file can be removed").into(),
                 );
             }
             std::fs::remove_file(target).map_err(|e| e.to_string())?;
@@ -2141,7 +2161,7 @@ impl Catalog {
             Ok(())
         })();
         self.status = match result {
-            Ok(()) => format!("Removed {}", item.title),
+            Ok(()) => trf("Removed {title}", &[("title", &item.title)]),
             Err(e) => e,
         };
         self.refresh(home);
@@ -2277,7 +2297,7 @@ impl Catalog {
                         );
                     } else {
                         let final_name = if name.is_empty() {
-                            format!("{} Copy", touch.preset_name)
+                            trf("{name} Copy", &[("name", tr(&touch.preset_name))])
                         } else {
                             name
                         };
@@ -2331,11 +2351,17 @@ fn install_modrinth_jar_fallback(
                 &[("title", &project.title)],
             )
         })?;
-    let file = version
-        .file()
-        .ok_or_else(|| format!("{} has no primary file.", project.title))?;
+    let file = version.file().ok_or_else(|| {
+        trf(
+            "{title} has no primary file.",
+            &[("title", &project.title)],
+        )
+    })?;
     let staging = home.join("mod-browser/downloads");
-    let title = format!("Downloading {} {}", project.title, version.number);
+    let title = trf(
+        "Downloading {title} {version}",
+        &[("title", &project.title), ("version", &version.number)],
+    );
     let downloaded = source.fetch(file, &staging, &|f| progress(&title, f))?;
     let slug: String = project
         .slug
@@ -2377,12 +2403,12 @@ fn install_modrinth_jar_fallback(
         checksum: format!("{algo}:{hash}"),
         page: project.page.clone(),
         dependency: false,
-        verdict: Some("Downloaded".into()),
+        verdict: Some(tr("Downloaded").into()),
         skipped: Vec::new(),
         namespaces: vec![slug],
     });
     installed.save(home)?;
-    progress(&format!("Installed {}", project.title), 1.0);
+    progress(&trf("Installed {title}", &[("title", &project.title)]), 1.0);
     Ok(1)
 }
 

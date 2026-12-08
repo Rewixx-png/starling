@@ -198,9 +198,9 @@ pub(super) fn parse_version(v: &Value) -> Option<Version> {
 /// The files of one version (`GET /version/{id}`), with their downloads and checksums.
 pub fn version_files(version: &str) -> Result<Vec<FileRef>, String> {
     let v = get(&format!("{API}/version/{}", encode(version)))?;
-    parse_version(&v)
-        .map(|v| v.files)
-        .ok_or_else(|| format!("Modrinth: no version {version}."))
+    parse_version(&v).map(|v| v.files).ok_or_else(|| {
+        crate::ha_launcher::i18n::trf("Modrinth: no version {version}.", &[("version", version)])
+    })
 }
 
 /// Projects' icons in one request (`GET /projects?ids=[…]`, at most 100 ids): id → icon URL, for
@@ -224,7 +224,7 @@ impl Source for Modrinth {
 
     fn search(&self, query: &Query) -> Result<Vec<Project>, String> {
         if query.kind == Kind::Shader {
-            return Err(super::SHADERS_ON_HORIZON.into());
+            return Err(crate::ha_launcher::i18n::tr(super::SHADERS_ON_HORIZON).into());
         }
         let found = get(&search_url(query))?;
         Ok(found["hits"]
@@ -241,7 +241,12 @@ impl Source for Modrinth {
 
     fn project(&self, id: &str) -> Result<Project, String> {
         let p = get(&format!("{API}/project/{}", encode(id)))?;
-        parse_project(&p).ok_or_else(|| format!("Modrinth: {id} is not a pack Horizon loads."))
+        parse_project(&p).ok_or_else(|| {
+            crate::ha_launcher::i18n::trf(
+                "Modrinth: {id} is not a pack Horizon loads.",
+                &[("id", id)],
+            )
+        })
     }
 
     fn versions(&self, project: &Project) -> Result<Vec<Version>, String> {
@@ -293,15 +298,25 @@ fn get(url: &str) -> Result<Value, String> {
         .get(url)
         .call()
         .map_err(|e| match e {
-            ureq::Error::Status(429, _) => {
-                "Modrinth asks to slow down: try again in a minute.".into()
-            }
-            ureq::Error::Status(code, _) => format!("Modrinth answered {code}."),
-            ureq::Error::Transport(t) => format!("No connection to Modrinth: {t}"),
+            ureq::Error::Status(429, _) => crate::ha_launcher::i18n::tr(
+                "Modrinth asks to slow down: try again in a minute.",
+            )
+            .into(),
+            ureq::Error::Status(code, _) => crate::ha_launcher::i18n::trf(
+                "Modrinth answered {code}.",
+                &[("code", &code.to_string())],
+            ),
+            ureq::Error::Transport(t) => crate::ha_launcher::i18n::trf(
+                "No connection to Modrinth: {error}",
+                &[("error", &t.to_string())],
+            ),
         })?;
-    response
-        .into_json()
-        .map_err(|e| format!("Modrinth's answer wasn't readable: {e}"))
+    response.into_json().map_err(|e| {
+        crate::ha_launcher::i18n::trf(
+            "Modrinth's answer wasn't readable: {error}",
+            &[("error", &e.to_string())],
+        )
+    })
 }
 
 /// Percent-encoding for a query value or a path segment.

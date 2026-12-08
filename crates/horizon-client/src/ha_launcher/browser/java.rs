@@ -65,7 +65,8 @@ pub fn check_file(
     file: &FileRef,
     progress: &dyn Fn(f32),
 ) -> Result<Check, String> {
-    let dir = checked_dir(home, file).ok_or("Its source gives no checksum.")?;
+    let dir = checked_dir(home, file)
+        .ok_or_else(|| crate::ha_launcher::i18n::tr("Its source gives no checksum.").to_owned())?;
     if let Some(c) = read_check(&dir) {
         return Ok(c);
     }
@@ -99,10 +100,13 @@ pub fn check_project(
     let version = pick(Kind::Mod, &versions, everything)
         .cloned()
         .ok_or_else(|| match versions.iter().find_map(|v| v.blocked.clone()) {
-            Some(why) => format!("{} can't be downloaded from here: {why}", project.title),
-            None => format!(
-                "{} has no Fabric, NeoForge or Forge version Horizon can port.",
-                project.title
+            Some(why) => crate::ha_launcher::i18n::trf(
+                "{title} can't be downloaded from here: {why}",
+                &[("title", &project.title), ("why", &why)],
+            ),
+            None => crate::ha_launcher::i18n::trf(
+                "{title} has no Fabric, NeoForge or Forge version Horizon can port.",
+                &[("title", &project.title)],
             ),
         })?;
     let file = version.file().expect("pick keeps versions with a file");
@@ -201,12 +205,15 @@ impl Job<'_> {
             return Ok(());
         }
         let (version, check) = check_project(home, source, project, everything, &|f| {
-            progress(&format!("Checking {}", project.title), f)
+            progress(
+                &crate::ha_launcher::i18n::trf("Checking {title}", &[("title", &project.title)]),
+                f,
+            )
         })?;
         if check.verdict == Verdict::No {
-            return Err(format!(
-                "{} doesn't run in Horizon: {}",
-                project.title, check.summary
+            return Err(crate::ha_launcher::i18n::trf(
+                "{title} doesn't run in Horizon: {why}",
+                &[("title", &project.title), ("why", &check.summary)],
             ));
         }
         let mut skipped = check.skipped.clone();
@@ -220,7 +227,10 @@ impl Job<'_> {
             match self.add(&needed, true, depth + 1, done) {
                 Ok(()) => {}
                 Err(_) if dependency => {}
-                Err(why) => skipped.push(format!("needs {}: {why}", needed.title)),
+                Err(why) => skipped.push(crate::ha_launcher::i18n::trf(
+                    "needs {title}: {why}",
+                    &[("title", &needed.title), ("why", &why)],
+                )),
             }
         }
         let file = version.file().expect("pick keeps versions with a file");
@@ -235,19 +245,23 @@ impl Job<'_> {
                 && !ours(e)
                 && (e.file == relative || e.namespaces.iter().any(|n| check.namespaces.contains(n)))
         }) {
-            return Err(format!(
-                "{} shares its id or namespace with {}, installed already: remove one first.",
-                project.title, other.title
+            return Err(crate::ha_launcher::i18n::trf(
+                "{title} shares its id or namespace with {other}, installed already: remove one first.",
+                &[("title", &project.title), ("other", &other.title)],
             ));
         }
         let target = home.join(&relative);
         let old = installed.entries.iter().find(|e| ours(e)).cloned();
         if target.exists() && old.as_ref().is_none_or(|o| o.file != relative) {
-            return Err(format!(
-                "{relative} is already there and wasn't installed by the browser: move it away first."
+            return Err(crate::ha_launcher::i18n::trf(
+                "{path} is already there and wasn't installed by the browser: move it away first.",
+                &[("path", &relative)],
             ));
         }
-        progress(&format!("Installing {}", project.title), 1.);
+        progress(
+            &crate::ha_launcher::i18n::trf("Installing {title}", &[("title", &project.title)]),
+            1.,
+        );
         let part = home.join(MODS_DIR).join(format!(".{}.part", check.mod_id));
         let _ = fs::remove_dir_all(&part);
         copy_dir(&carry, &part).inspect_err(|_| {

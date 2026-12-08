@@ -1887,7 +1887,7 @@ impl<'a> Ui<'a> {
                 cx,
                 sub_y,
                 color::with_alpha(theme.text_muted, title_t * 0.9),
-                "RUST EDITION  •  ANDROID LAUNCHER",
+                crate::android_i18n::tr("RUST EDITION  •  ANDROID LAUNCHER"),
             );
 
             // Real initialization progress indicator
@@ -1915,9 +1915,12 @@ impl<'a> Ui<'a> {
 
             let msg = if status_text.trim().is_empty() {
                 if real_prog >= 0.999 {
-                    "Ready • Tap anywhere to continue".to_owned()
+                    crate::android_i18n::tr("Ready • Tap anywhere to continue").to_owned()
                 } else {
-                    format!("Initializing workspace... {:.0}%", real_prog * 100.0)
+                    crate::android_i18n::trf(
+                        "Initializing workspace... {pct}%",
+                        &[("pct", &format!("{:.0}", real_prog * 100.0))],
+                    )
                 }
             } else {
                 format!("{status_text} ({:.0}%)", real_prog * 100.0)
@@ -2009,7 +2012,7 @@ fn wordmark(atlas: &HudAtlas, batch: &mut HudBatch) {
         cx,
         sub_y,
         BOOT_LOG,
-        "Minecraft on Android, in Rust",
+        crate::android_i18n::tr("Minecraft on Android, in Rust"),
     );
 
     // Symmetrical centered startup progress bar below the tagline

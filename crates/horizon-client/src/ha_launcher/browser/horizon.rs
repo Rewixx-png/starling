@@ -106,8 +106,14 @@ fn fetch_index() -> Result<(Index, String), String> {
     let at = location();
     let text = if at.starts_with("https://") {
         let response = download::agent(&at).get(&at).call().map_err(|e| match e {
-            ureq::Error::Status(code, _) => format!("The mod registry answered {code}."),
-            ureq::Error::Transport(t) => format!("The mod registry can't be reached: {t}"),
+            ureq::Error::Status(code, _) => crate::ha_launcher::i18n::trf(
+                "The mod registry answered {code}.",
+                &[("code", &code.to_string())],
+            ),
+            ureq::Error::Transport(t) => crate::ha_launcher::i18n::trf(
+                "The mod registry can't be reached: {error}",
+                &[("error", &t.to_string())],
+            ),
         })?;
         let mut text = String::new();
         response
@@ -247,26 +253,33 @@ pub fn trust_and_capabilities(id: &str) -> Vec<String> {
         return Vec::new();
     };
     let mut lines = vec![if official(p) {
-        "Made by Horizon".to_owned()
+        crate::ha_launcher::i18n::tr("Made by Horizon").to_owned()
     } else {
-        format!(
-            "Made by {}. Not made or endorsed by the Horizon project ({POLICY})",
-            p.authors.join(", ")
+        crate::ha_launcher::i18n::trf(
+            "Made by {authors}. Not made or endorsed by the Horizon project ({policy})",
+            &[("authors", &p.authors.join(", ")), ("policy", POLICY)],
         )
     }];
     lines.push(match &p.key {
-        Some(_) => "Signed by its author: the launcher checks the signature".to_owned(),
-        None => "Unsigned: the launcher checks its checksum only".to_owned(),
+        Some(_) => crate::ha_launcher::i18n::tr(
+            "Signed by its author: the launcher checks the signature",
+        )
+        .to_owned(),
+        None => crate::ha_launcher::i18n::tr("Unsigned: the launcher checks its checksum only")
+            .to_owned(),
     });
     if p.kind == index::Kind::NativeMod {
         lines.push(
-            "Native code: it is compiled into the game and runs with full access to your computer. Its source was reviewed before it was listed".into(),
+            crate::ha_launcher::i18n::tr(
+                "Native code: it is compiled into the game and runs with full access to your computer. Its source was reviewed before it was listed",
+            )
+            .into(),
         );
         if let Some(v) = p.versions.first() {
             let pin = v.api.split('/').nth(1).unwrap_or_default();
-            lines.push(format!(
-                "Built by the launcher on Horizon {}",
-                &pin[..pin.len().min(7)]
+            lines.push(crate::ha_launcher::i18n::trf(
+                "Built by the launcher on Horizon {pin}",
+                &[("pin", &pin[..pin.len().min(7)])],
             ));
         }
     }
@@ -274,10 +287,12 @@ pub fn trust_and_capabilities(id: &str) -> Vec<String> {
         lines.extend(
             v.capabilities
                 .iter()
-                .map(|c| format!("May {}", c.describe())),
+                .map(|c| crate::ha_launcher::i18n::trf("May {cap}", &[("cap", c.describe())])),
         );
         if v.capabilities.is_empty() {
-            lines.push("Asks for nothing beyond its own log".into());
+            lines.push(
+                crate::ha_launcher::i18n::tr("Asks for nothing beyond its own log").into(),
+            );
         }
     }
     lines
@@ -395,23 +410,25 @@ impl Source for Registry {
 
     fn project(&self, id: &str) -> Result<Project, String> {
         let index = index()?;
-        let p = index
-            .project(id)
-            .ok_or_else(|| format!("{id} isn't in Horizon's registry."))?;
+        let p = index.project(id).ok_or_else(|| {
+            crate::ha_launcher::i18n::trf("{id} isn't in Horizon's registry.", &[("id", id)])
+        })?;
         project_of(p).ok_or_else(|| {
-            format!(
-                "{} is a {} in Horizon's registry: this launcher can't install those yet.",
-                p.name,
-                p.kind.name()
+            crate::ha_launcher::i18n::trf(
+                "{name} is a {kind} in Horizon's registry: this launcher can't install those yet.",
+                &[("name", &p.name), ("kind", p.kind.name())],
             )
         })
     }
 
     fn versions(&self, project: &Project) -> Result<Vec<Version>, String> {
         let index = index()?;
-        let p = index
-            .project(&project.id)
-            .ok_or_else(|| format!("{} isn't in Horizon's registry.", project.title))?;
+        let p = index.project(&project.id).ok_or_else(|| {
+            crate::ha_launcher::i18n::trf(
+                "{id} isn't in Horizon's registry.",
+                &[("id", &project.title)],
+            )
+        })?;
         let level = crate::ha_launcher::backend::game_mod_api_level();
         Ok(p.versions
             .iter()
@@ -422,9 +439,12 @@ impl Source for Registry {
     fn details(&self, project: &Project) -> Result<Details, String> {
         refresh_ratings();
         let index = index()?;
-        let p = index
-            .project(&project.id)
-            .ok_or_else(|| format!("{} isn't in Horizon's registry.", project.title))?;
+        let p = index.project(&project.id).ok_or_else(|| {
+            crate::ha_launcher::i18n::trf(
+                "{id} isn't in Horizon's registry.",
+                &[("id", &project.title)],
+            )
+        })?;
         let newest = p.versions.first();
         let mut body = p.description.clone();
         if let Some(v) = newest.filter(|v| !v.capabilities.is_empty()) {
@@ -459,15 +479,15 @@ impl Source for Registry {
             body,
             links: [
                 Link {
-                    label: "Source".into(),
+                    label: crate::ha_launcher::i18n::tr("Source").into(),
                     url: p.source.clone(),
                 },
                 Link {
-                    label: "Page".into(),
+                    label: crate::ha_launcher::i18n::tr("Page").into(),
                     url: project.page.clone(),
                 },
                 Link {
-                    label: "Report".into(),
+                    label: crate::ha_launcher::i18n::tr("Report").into(),
                     url: format!("{REPORT}&title={}", p.id),
                 },
             ]
@@ -522,9 +542,10 @@ fn local_path(path: &str) -> &str {
 
 /// What the registry adds to an installed entry.
 fn trust_label(trust: Trust) -> &'static str {
+    use crate::ha_launcher::i18n::tr;
     match trust {
-        Trust::Verified => "Verified",
-        Trust::Unsigned => "Unsigned",
+        Trust::Verified => tr("Verified"),
+        Trust::Unsigned => tr("Unsigned"),
     }
 }
 
@@ -534,8 +555,14 @@ fn relative(kind: Kind, id: &str, file_name: &str) -> Result<String, String> {
         Kind::Mod => Ok(format!("{}/{id}.hmod", java::MODS_DIR)),
         Kind::ResourcePack => Ok(format!("resourcepacks/{file_name}")),
         Kind::Shader => Ok(format!("shaderpacks/{file_name}")),
-        Kind::Modpack => Err("A modpack installs as its own profile (pack::install).".into()),
-        Kind::DataPack => Err("Horizon's registry has no data packs.".into()),
+        Kind::Modpack => Err(crate::ha_launcher::i18n::tr(
+            "A modpack installs as its own profile (pack::install).",
+        )
+        .into()),
+        Kind::DataPack => Err(crate::ha_launcher::i18n::tr(
+            "Horizon's registry has no data packs.",
+        )
+        .into()),
     }
 }
 
@@ -561,9 +588,12 @@ fn install_from(
     home: &Path,
     progress: &dyn Fn(&str, f32),
 ) -> Result<Vec<installed::Entry>, String> {
-    let p = index
-        .project(&project.id)
-        .ok_or_else(|| format!("{} isn't in Horizon's registry.", project.title))?;
+    let p = index.project(&project.id).ok_or_else(|| {
+        crate::ha_launcher::i18n::trf(
+            "{id} isn't in Horizon's registry.",
+            &[("id", &project.title)],
+        )
+    })?;
     let v = newest(index, p, level)?;
     install_version(index, local, p, v, home, progress).map(|e| vec![e])
 }
@@ -586,9 +616,18 @@ fn newest<'a>(
         }
     }
     Err(match taken_down {
-        _ if too_new => format!("{} {NEEDS_NEWER}: update it first.", p.name),
-        Some(r) => format!("{} was taken down: {}", p.name, r.reason),
-        None => format!("{} has no version for {GAME} to install.", p.name),
+        _ if too_new => crate::ha_launcher::i18n::trf(
+            "{name} needs a newer Horizon than the game you play: update it first.",
+            &[("name", &p.name)],
+        ),
+        Some(r) => crate::ha_launcher::i18n::trf(
+            "{name} was taken down: {reason}",
+            &[("name", &p.name), ("reason", &r.reason)],
+        ),
+        None => crate::ha_launcher::i18n::trf(
+            "{name} has no version for {game} to install.",
+            &[("name", &p.name), ("game", GAME)],
+        ),
     })
 }
 
@@ -611,9 +650,14 @@ fn install_version(
     home: &Path,
     progress: &dyn Fn(&str, f32),
 ) -> Result<installed::Entry, String> {
-    let project = project_of(p).ok_or_else(|| format!("{} can't be installed here.", p.name))?;
+    let project = project_of(p).ok_or_else(|| {
+        crate::ha_launcher::i18n::trf("{name} can't be installed here.", &[("name", &p.name)])
+    })?;
     if let Some(r) = index.revoked(&p.id, &v.file.sha256) {
-        return Err(format!("{} was taken down: {}", p.name, r.reason));
+        return Err(crate::ha_launcher::i18n::trf(
+            "{name} was taken down: {reason}",
+            &[("name", &p.name), ("reason", &r.reason)],
+        ));
     }
     let native = p.kind == index::Kind::NativeMod;
     let relative = match native {
@@ -630,21 +674,23 @@ fn install_version(
     let taken_by = list.entries.iter().find(|e| !ours(e) && e.file == relative);
     let folder_mod = home.join(java::MODS_DIR).join(&p.id);
     if let Some(other) = taken_by {
-        return Err(format!(
-            "{relative} belongs to {}: remove it first.",
-            other.title
+        return Err(crate::ha_launcher::i18n::trf(
+            "{path} belongs to {other}: remove it first.",
+            &[("path", &relative), ("other", &other.title)],
         ));
     }
     let clash = target.exists() && old.as_ref().is_none_or(|o| o.file != relative);
     if project.kind == Kind::Mod && (clash || (!native && folder_mod.exists())) {
-        return Err(format!(
-            "A mod with the id {} is already in {}: move it away first.",
-            p.id,
-            java::MODS_DIR
+        return Err(crate::ha_launcher::i18n::trf(
+            "A mod with the id {id} is already in {dir}: move it away first.",
+            &[("id", &p.id), ("dir", java::MODS_DIR)],
         ));
     }
     if clash {
-        return Err(format!("{relative} is already there: move it away first."));
+        return Err(crate::ha_launcher::i18n::trf(
+            "{path} is already there: move it away first.",
+            &[("path", &relative)],
+        ));
     }
     let line = format!("{} {}", p.name, v.version);
     let file = &version_of(index, p, v, None).files[0];
@@ -740,15 +786,15 @@ pub fn turn_off_revoked(index: &Index, home: &Path) -> Vec<String> {
         };
         if let (Kind::Mod, Some(id)) = (e.kind, mod_id(&e)) {
             if java::is_enabled(home, id) && java::set_enabled(home, id, false).is_ok() {
-                out.push(format!(
-                    "{} was taken down and is off: {}",
-                    e.title, r.reason
+                out.push(crate::ha_launcher::i18n::trf(
+                    "{title} was taken down and is off: {reason}",
+                    &[("title", &e.title), ("reason", &r.reason)],
                 ));
             }
         } else if matches!(e.kind, Kind::ResourcePack | Kind::Shader) {
-            out.push(format!(
-                "{} was taken down: {} Remove it.",
-                e.title, r.reason
+            out.push(crate::ha_launcher::i18n::trf(
+                "{title} was taken down: {reason} Remove it.",
+                &[("title", &e.title), ("reason", &r.reason)],
             ));
         }
     }

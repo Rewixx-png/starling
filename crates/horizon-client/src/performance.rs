@@ -190,11 +190,13 @@ pub fn export(home: &Path) -> std::result::Result<(), String> {
     stop();
     reports(home)
         .pop()
-        .ok_or("No performance report. Enable recording, then launch and play first.")?;
+        .ok_or(crate::android_i18n::tr(
+            "No performance report. Enable recording, then launch and play first.",
+        ))?;
     if crate::platform::open_folder(&home.join("performance")) == Some(true) {
         Ok(())
     } else {
-        Err("Could not open performance reports".into())
+        Err(crate::android_i18n::tr("Could not open performance reports").into())
     }
 }
 

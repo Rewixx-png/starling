@@ -100,15 +100,15 @@ pub struct Step {
 /// every file runs in Horizon and has a version to install.
 pub fn plan(source: &dyn Source, project: &Project, everything: bool) -> Result<Vec<Step>, String> {
     if project.kind == Kind::Modpack {
-        return Err(format!(
-            "{} is a modpack: it is imported, not installed.",
-            project.title
+        return Err(crate::ha_launcher::i18n::trf(
+            "{title} is a modpack: it is imported, not installed.",
+            &[("title", &project.title)],
         ));
     }
     if project.kind.folder().is_none() {
-        return Err(format!(
-            "{} is ported, not installed as a file.",
-            project.title
+        return Err(crate::ha_launcher::i18n::trf(
+            "{title} is ported, not installed as a file.",
+            &[("title", &project.title)],
         ));
     }
     let mut steps = Vec::new();
@@ -128,28 +128,46 @@ fn add(
         return Ok(());
     }
     if depth > MAX_DEPTH {
-        return Err(format!("{}'s dependencies go too deep.", project.title));
+        return Err(crate::ha_launcher::i18n::trf(
+            "{title}'s dependencies go too deep.",
+            &[("title", &project.title)],
+        ));
     }
     if let Support::No(why) = project.support() {
-        return Err(format!("{} doesn't run in Horizon: {why}", project.title));
+        return Err(crate::ha_launcher::i18n::trf(
+            "{title} doesn't run in Horizon: {why}",
+            &[("title", &project.title), ("why", &why)],
+        ));
     }
     let versions = source.versions(&project)?;
     let Some(version) = pick(project.kind, &versions, everything).cloned() else {
         return Err(match versions.iter().find_map(|v| v.blocked.clone()) {
-            Some(why) => format!("{} can't be installed from here: {why}", project.title),
-            None => format!("{} has no version Horizon runs.", project.title),
+            Some(why) => crate::ha_launcher::i18n::trf(
+                "{title} can't be installed from here: {why}",
+                &[("title", &project.title), ("why", &why)],
+            ),
+            None => crate::ha_launcher::i18n::trf(
+                "{title} has no version Horizon runs.",
+                &[("title", &project.title)],
+            ),
         });
     };
     for id in &version.required {
         let needed = source.project(id).map_err(|_| {
-            format!(
-                "{} needs {id} on {}, which isn't a pack Horizon loads (a Java mod?).",
-                project.title,
-                source.id().label()
+            crate::ha_launcher::i18n::trf(
+                "{title} needs {id} on {source}, which isn't a pack Horizon loads (a Java mod?).",
+                &[
+                    ("title", &project.title),
+                    ("id", id),
+                    ("source", source.id().label()),
+                ],
             )
         })?;
         if needed.kind.folder().is_none() {
-            return Err(format!("{} needs {}.", project.title, needed.title));
+            return Err(crate::ha_launcher::i18n::trf(
+                "{title} needs {needed}.",
+                &[("title", &project.title), ("needed", &needed.title)],
+            ));
         }
         add(source, needed, everything, true, depth + 1, steps)?;
     }
@@ -209,20 +227,24 @@ pub(super) fn put(
             .file()
             .expect("pick keeps versions with a file");
         let folder_name = folder(p.kind);
-        let name = safe_name(&file.name)
-            .ok_or_else(|| format!("{:?} isn't a plain file name.", file.name))?;
+        let name = safe_name(&file.name).ok_or_else(|| {
+            crate::ha_launcher::i18n::trf(
+                "{name} isn't a plain file name.",
+                &[("name", &format!("{:?}", file.name))],
+            )
+        })?;
         let relative = format!("{folder_name}/{name}");
         let owner = installed.entries.iter().find(|e| e.file == relative);
         let ours = owner.is_some_and(|e| e.source == p.source && e.project == p.id);
         if home.join(&relative).exists() && !ours {
             return Err(match owner {
-                Some(e) => format!(
-                    "{relative} belongs to {}, installed from the browser.",
-                    e.title
+                Some(e) => crate::ha_launcher::i18n::trf(
+                    "{path} belongs to {title}, installed from the browser.",
+                    &[("path", &relative), ("title", &e.title)],
                 ),
-                None => format!(
-                    "{relative} is already there and wasn't installed by the browser: move it \
-                     away first, or keep it."
+                None => crate::ha_launcher::i18n::trf(
+                    "{path} is already there and wasn't installed by the browser: move it away first, or keep it.",
+                    &[("path", &relative)],
                 ),
             });
         }
@@ -263,10 +285,12 @@ pub(super) fn put(
 /// Removes what the browser installed for `name` (a project id or slug): its file and its entry.
 pub fn remove(home: &Path, name: &str) -> Result<Entry, String> {
     let mut installed = Installed::load(home);
-    let entry = installed
-        .lookup(name)
-        .cloned()
-        .ok_or_else(|| format!("{name} wasn't installed by the browser."))?;
+    let entry = installed.lookup(name).cloned().ok_or_else(|| {
+        crate::ha_launcher::i18n::trf(
+            "{name} wasn't installed by the browser.",
+            &[("name", name)],
+        )
+    })?;
     if entry.kind == Kind::Mod && entry.source != SourceId::Horizon {
         super::java::remove(home, &entry)?;
     } else {
@@ -307,11 +331,18 @@ pub fn fetch_modpack(
     progress: &dyn Fn(f32),
 ) -> Result<PathBuf, String> {
     if project.kind != Kind::Modpack {
-        return Err(format!("{} isn't a modpack.", project.title));
+        return Err(crate::ha_launcher::i18n::trf(
+            "{title} isn't a modpack.",
+            &[("title", &project.title)],
+        ));
     }
     let versions = source.versions(project)?;
-    let version = pick(Kind::Modpack, &versions, true)
-        .ok_or_else(|| format!("{} has no file to download.", project.title))?;
+    let version = pick(Kind::Modpack, &versions, true).ok_or_else(|| {
+        crate::ha_launcher::i18n::trf(
+            "{title} has no file to download.",
+            &[("title", &project.title)],
+        )
+    })?;
     let file = version.file().expect("pick keeps versions with a file");
     source.fetch(file, folder, progress)
 }

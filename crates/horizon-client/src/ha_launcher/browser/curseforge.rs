@@ -62,13 +62,25 @@ impl CurseForge {
             .set("Accept", "application/json")
             .call()
             .map_err(|e| match e {
-                ureq::Error::Status(403, _) => "CurseForge refused the launcher's API key.".into(),
-                ureq::Error::Status(code, _) => format!("CurseForge answered {code}."),
-                ureq::Error::Transport(t) => format!("No connection to CurseForge: {t}"),
+                ureq::Error::Status(403, _) => crate::ha_launcher::i18n::tr(
+                    "CurseForge refused the launcher's API key.",
+                )
+                .into(),
+                ureq::Error::Status(code, _) => crate::ha_launcher::i18n::trf(
+                    "CurseForge answered {code}.",
+                    &[("code", &code.to_string())],
+                ),
+                ureq::Error::Transport(t) => crate::ha_launcher::i18n::trf(
+                    "No connection to CurseForge: {error}",
+                    &[("error", &t.to_string())],
+                ),
             })?;
-        response
-            .into_json()
-            .map_err(|e| format!("CurseForge's answer wasn't readable: {e}"))
+        response.into_json().map_err(|e| {
+            crate::ha_launcher::i18n::trf(
+                "CurseForge's answer wasn't readable: {error}",
+                &[("error", &e.to_string())],
+            )
+        })
     }
 }
 
@@ -190,9 +202,12 @@ pub(super) fn parse_file(f: &Value) -> Option<Version> {
             .filter(|d| d["relationType"].as_u64() == Some(REQUIRED))
             .filter_map(|d| d["modId"].as_u64().map(|id| id.to_string()))
             .collect(),
-        blocked: url
-            .is_none()
-            .then(|| "Its author allows downloads from CurseForge's own site only.".to_owned()),
+        blocked: url.is_none().then(|| {
+            crate::ha_launcher::i18n::tr(
+                "Its author allows downloads from CurseForge's own site only.",
+            )
+            .to_owned()
+        }),
     })
 }
 
@@ -203,7 +218,7 @@ impl Source for CurseForge {
 
     fn search(&self, query: &Query) -> Result<Vec<Project>, String> {
         if query.kind == Kind::Shader {
-            return Err(super::SHADERS_ON_HORIZON.into());
+            return Err(crate::ha_launcher::i18n::tr(super::SHADERS_ON_HORIZON).into());
         }
         let found = self.get(&search_url(query))?;
         Ok(found["data"]
@@ -216,8 +231,12 @@ impl Source for CurseForge {
 
     fn project(&self, id: &str) -> Result<Project, String> {
         let m = self.get(&format!("{API}/mods/{}", encode(id)))?;
-        parse_mod(&m["data"])
-            .ok_or_else(|| format!("CurseForge: {id} is not a pack Horizon loads."))
+        parse_mod(&m["data"]).ok_or_else(|| {
+            crate::ha_launcher::i18n::trf(
+                "CurseForge: {id} is not a pack Horizon loads.",
+                &[("id", id)],
+            )
+        })
     }
 
     fn versions(&self, project: &Project) -> Result<Vec<Version>, String> {
