@@ -1,6 +1,7 @@
 //! The launcher's controls for the selected game's display settings.
 use super::{Action, DisplayOption, Icon, SettingControl};
 use crate::ha_launcher::client::settings::Settings;
+use crate::ha_launcher::i18n::tr;
 
 pub(super) fn values(settings: &Settings) -> [String; DisplayOption::ALL.len()] {
     DisplayOption::ALL.map(|option| {
@@ -8,7 +9,7 @@ pub(super) fn values(settings: &Settings) -> [String; DisplayOption::ALL.len()] 
         if option.margin_preview().is_some() {
             format!("{value}%")
         } else {
-            format!("{} ›", option.choice_name(value))
+            format!("{} ›", tr(option.choice_name(value)))
         }
     })
 }
@@ -28,9 +29,9 @@ pub(super) fn rows<'a>(
         };
         if let Some(title) = section {
             rows.push((
-                title,
-                "Game margins from the current window edges",
-                SettingControl::SectionHeader("Display", Icon::Monitor),
+                tr(title),
+                tr("Game margins from the current window edges"),
+                SettingControl::SectionHeader(tr("Display"), Icon::Monitor),
             ));
         }
         let control = if option.margin_preview().is_some() {
@@ -44,8 +45,8 @@ pub(super) fn rows<'a>(
             SettingControl::Button(label, Action::GameDisplay(option), false)
         };
         rows.push((
-            option.name(),
-            "Shared with the game's Video Settings",
+            tr(option.name()),
+            tr("Shared with the game's Video Settings"),
             control,
         ));
     }

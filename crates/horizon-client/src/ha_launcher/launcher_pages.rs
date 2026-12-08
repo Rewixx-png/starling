@@ -8,6 +8,7 @@ use crate::ha_launcher::client::{
 #[path = "display_settings.rs"]
 mod display_settings;
 use crate::ha_launcher::game::Renderer;
+use crate::ha_launcher::i18n::{self, LauncherLanguage, tr, trf};
 use std::sync::atomic::Ordering;
 use winit::{
     event::{KeyEvent, Touch},
@@ -301,6 +302,8 @@ pub(super) enum Action {
     ChooseRenderScale(crate::ha_launcher::display::RenderScale),
     UiScale,
     ChooseUiScale(u32),
+    Language,
+    ChooseLanguage(LauncherLanguage),
     GameDisplay(DisplayOption),
     InputHost,
     ChooseInputHost(crate::ha_launcher::catalog::InputHost),
@@ -863,10 +866,12 @@ fn draw_my3_progress_view(
     );
 
     // Step indicator pill badge next to subtitle
-    let step_badge = format!(
-        "Step {} of {}",
-        (step_index + 1).min(steps.len()),
-        steps.len().max(1)
+    let step_badge = trf(
+        "Step {cur} of {total}",
+        &[
+            ("cur", &(step_index + 1).min(steps.len()).to_string()),
+            ("total", &steps.len().max(1).to_string()),
+        ],
     );
     let badge_w = (ui.measure(Face::SemiBold, 12.0, &step_badge) + 18.0).max(76.0);
     ui.rounded(
@@ -933,7 +938,7 @@ fn draw_my3_progress_view(
     let metrics_line = format!("{speed_label}  •  {eta_label}");
     let metrics_w = ui.measure(Face::Medium, 13.0, &metrics_line);
     let stage_line = if paused {
-        format!("Paused • {stage_text}")
+        trf("Paused • {stage}", &[("stage", stage_text)])
     } else {
         stage_text.to_owned()
     };
@@ -1321,14 +1326,19 @@ impl Launcher {
             let total_mib = f64::from(self.catalog.downloading_size_mib.max(1.0));
             let done_mib = (total_mib * f64::from(frac)).clamp(0.0, total_mib);
             let title = if self.catalog.downloading_title.is_empty() {
-                "Downloading add-on...".to_owned()
+                tr("Downloading add-on...").to_owned()
             } else {
-                format!("Installing {}", self.catalog.downloading_title)
+                trf(
+                    "Installing {title}",
+                    &[("title", &self.catalog.downloading_title)],
+                )
             };
-            let sub_left = format!(
-                "Minecraft 26.3 • {} • Profile {}",
-                source_id.label(),
-                self.catalog.config.profile + 1
+            let sub_left = trf(
+                "Minecraft 26.3 • {source} • Profile {n}",
+                &[
+                    ("source", source_id.label()),
+                    ("n", &(self.catalog.config.profile + 1).to_string()),
+                ],
             );
             let sub_right = format!("{done_mib:.1} / {total_mib:.1} MiB ({:.0}%)", frac * 100.0);
             let stage = self.catalog.progress_stage();
@@ -1353,7 +1363,7 @@ impl Launcher {
                 &self.catalog.transfer.speed_label(),
                 &self.catalog.transfer.eta_label(done_mib, total_mib),
                 step_idx,
-                &["Resolve", "Download", "Verify", "Install"],
+                &[tr("Resolve"), tr("Download"), tr("Verify"), tr("Install")],
                 smooth_frac,
                 self.anim.shimmer_phase,
                 &stage,
@@ -1393,16 +1403,16 @@ impl Launcher {
                     };
                 let paused = self.install_paused.load(Ordering::Relaxed);
                 self.install_transfer.observe(done_mib, paused);
-                let sub_left = format!(
-                    "Minecraft 26.3 • Profile {}",
-                    self.catalog.config.profile + 1
+                let sub_left = trf(
+                    "Minecraft 26.3 • Profile {n}",
+                    &[("n", &(self.catalog.config.profile + 1).to_string())],
                 );
                 let sub_right = format!(
                     "{done_mib:.1} / {total_mib:.1} MiB ({:.0}%)",
                     overall * 100.0
                 );
                 let stage_text = match progress.stage {
-                    InstallStage::Download => "Downloading Java Edition 26.3 client.jar",
+                    InstallStage::Download => tr("Downloading Java Edition 26.3 client.jar"),
                     other => other.label(),
                 };
                 draw_my3_progress_view(
@@ -1411,19 +1421,19 @@ impl Launcher {
                     content_x,
                     content_w,
                     h,
-                    "Getting your game ready",
+                    tr("Getting your game ready"),
                     &sub_left,
                     &sub_right,
                     &self.install_transfer.speed_label(),
                     &self.install_transfer.eta_label(done_mib, total_mib),
                     current,
                     &[
-                        "Manifest",
-                        "Metadata",
-                        "Client JAR",
-                        "Verify",
-                        "Extract",
-                        "Ready",
+                        tr("Manifest"),
+                        tr("Metadata"),
+                        tr("Client JAR"),
+                        tr("Verify"),
+                        tr("Extract"),
+                        tr("Ready"),
                     ],
                     smooth_overall,
                     self.anim.shimmer_phase,
@@ -1445,11 +1455,11 @@ impl Launcher {
                     card_y + 18.0,
                     my3_text(),
                     if installed {
-                        "Ready to play"
+                        tr("Ready to play")
                     } else if compact {
-                        "Your Java worlds"
+                        tr("Your Java worlds")
                     } else {
-                        "Your Java worlds, on Android"
+                        tr("Your Java worlds, on Android")
                     },
                 );
                 ui.text(
@@ -1458,10 +1468,12 @@ impl Launcher {
                     content_x + 22.0,
                     card_y + 52.0,
                     my3_muted(),
-                    &format!(
-                        "Minecraft 26.3 • Profile {} • {}",
-                        self.catalog.config.profile + 1,
-                        self.catalog.config.renderer.label()
+                    &trf(
+                        "Minecraft 26.3 • Profile {n} • {renderer}",
+                        &[
+                            ("n", &(self.catalog.config.profile + 1).to_string()),
+                            ("renderer", self.catalog.config.renderer.label()),
+                        ],
                     ),
                 );
 
@@ -1485,9 +1497,9 @@ impl Launcher {
                         [content_x + 12.0, btn_y + 4.0, play_w - 24.0, 26.0],
                         my3_text(),
                         if installed {
-                            "Starting Starling…"
+                            tr("Starting Starling…")
                         } else {
-                            "Opening setup…"
+                            tr("Opening setup…")
                         },
                     );
                 } else {
@@ -1496,11 +1508,11 @@ impl Launcher {
                         &mut self.targets,
                         [content_x, btn_y, play_w, 46.0],
                         if self.error.is_some() {
-                            "Try again"
+                            tr("Try again")
                         } else if installed {
-                            "Play Minecraft 26.3"
+                            tr("Play Minecraft 26.3")
                         } else {
-                            "Set up Starling"
+                            tr("Set up Starling")
                         },
                         Action::Play,
                         true,
@@ -1511,7 +1523,10 @@ impl Launcher {
                         &mut ui,
                         &mut self.targets,
                         [content_x + play_w + 12.0, btn_y, 134.0, 46.0],
-                        &format!("Profile {} v", self.catalog.config.profile + 1),
+                        &trf(
+                            "Profile {n} v",
+                            &[("n", &(self.catalog.config.profile + 1).to_string())],
+                        ),
                         Action::Profile,
                         false,
                     );
@@ -1537,11 +1552,11 @@ impl Launcher {
                 header_y,
                 my3_text(),
                 if page == Page::Mods {
-                    "Mods"
+                    tr("Mods")
                 } else if page == Page::Shaders {
-                    "Shader Packs"
+                    tr("Shader Packs")
                 } else {
-                    "Resource Packs"
+                    tr("Resource Packs")
                 },
             );
             if matches!(page, Page::Shaders | Page::Mods) {
@@ -1575,9 +1590,9 @@ impl Launcher {
             let search_btn_w = 98.0;
             let field_w = (content_w - search_btn_w - 8.0).max(120.0);
             let search_hint = if page == Page::Mods {
-                "Search mods or paste .hmod HTTPS link..."
+                tr("Search mods or paste .hmod HTTPS link...")
             } else {
-                "Search catalog..."
+                tr("Search catalog...")
             };
             let search_rect = ui.text_field(
                 content_x,
@@ -1596,9 +1611,9 @@ impl Launcher {
                 &mut self.targets,
                 [content_x + field_w + 8.0, search_y, search_btn_w, 36.0],
                 if page == Page::Mods && self.catalog.query.trim().starts_with("https://") {
-                    "Import .hmod"
+                    tr("Import .hmod")
                 } else {
-                    "Search"
+                    tr("Search")
                 },
                 Action::Search,
                 true,
@@ -1614,7 +1629,7 @@ impl Launcher {
                 &mut ui,
                 &mut self.targets,
                 [content_x, sub_y, 114.0, 29.0],
-                "Open folder",
+                tr("Open folder"),
                 Action::OpenFolder(kind),
                 false,
             );
@@ -1622,7 +1637,7 @@ impl Launcher {
                 &mut ui,
                 &mut self.targets,
                 [content_x + 122.0, sub_y, 114.0, 29.0],
-                "Import file",
+                tr("Import file"),
                 Action::Import(kind),
                 false,
             );
@@ -1763,7 +1778,7 @@ impl Launcher {
                     content_x + 64.0,
                     y + 45.0,
                     my3_accent(),
-                    "Horizon Built-in • Tap for versions, Modrinth info & screenshots",
+                    tr("Horizon Built-in • Tap for versions, Modrinth info & screenshots"),
                 );
                 if let Some(c) = ui.clip_rect(card_rect) {
                     self.targets.push((c, Action::OpenBundledProject(id)));
@@ -1772,7 +1787,7 @@ impl Launcher {
                     &mut ui,
                     &mut self.targets,
                     btn_rect,
-                    if enabled { "Installed" } else { "Install" },
+                    if enabled { tr("Installed") } else { tr("Install") },
                     Action::ToggleBundled(id),
                     !enabled,
                 );
@@ -1829,7 +1844,7 @@ impl Launcher {
                 let text_max = (content_w - 190.0).max(80.0);
                 let title = ui.fit_text(Face::SemiBold, 15.0, &p.title, text_max);
                 let rich_summary = if crate::ha_launcher::catalog::native_unsupported(p) {
-                    "Native .hnmod temporarily unsupported on Android; built-in mods are available."
+                    tr("Native .hnmod temporarily unsupported on Android; built-in mods are available.")
                 } else {
                     self.catalog
                         .enriched_summaries
@@ -1854,15 +1869,17 @@ impl Launcher {
                     &summary,
                 );
                 let meta_tag = if p.downloads > 0 {
-                    format!(
-                        "{} • {} downloads • Tap for versions & screenshots",
-                        p.source.label(),
-                        format_downloads(p.downloads)
+                    trf(
+                        "{source} • {downloads} downloads • Tap for versions & screenshots",
+                        &[
+                            ("source", p.source.label()),
+                            ("downloads", &format_downloads(p.downloads)),
+                        ],
                     )
                 } else {
-                    format!(
-                        "{} • Tap for versions, description & screenshots",
-                        p.source.label()
+                    trf(
+                        "{source} • Tap for versions, description & screenshots",
+                        &[("source", p.source.label())],
                     )
                 };
                 let fitted_meta = ui.fit_text(Face::Medium, 11.0, &meta_tag, text_max);
@@ -1923,7 +1940,7 @@ impl Launcher {
                 &mut ui,
                 &mut self.targets,
                 [content_x, pager_y, 102.0, 32.0],
-                "Previous",
+                tr("Previous"),
                 Action::Previous,
                 false,
             );
@@ -1931,7 +1948,7 @@ impl Launcher {
                 &mut ui,
                 &mut self.targets,
                 [content_x + 110.0, pager_y, 102.0, 32.0],
-                "Next",
+                tr("Next"),
                 Action::Next,
                 false,
             );
@@ -2039,7 +2056,7 @@ impl Launcher {
                 x + 22.0,
                 y + 21.0,
                 my3_text(),
-                "Set up Starling",
+                tr("Set up Starling"),
             );
             ui.text(
                 Face::Regular,
@@ -2047,7 +2064,7 @@ impl Launcher {
                 x + 22.0,
                 y + 56.0,
                 my3_muted(),
-                "What should open after setup?",
+                tr("What should open after setup?"),
             );
             ui.text(
                 Face::Regular,
@@ -2055,18 +2072,18 @@ impl Launcher {
                 x + 22.0,
                 y + 81.0,
                 my3_muted(),
-                "Change this later in Settings > Launcher.",
+                tr("Change this later in Settings > Launcher."),
             );
             let bw = (width - 64.0) / 3.0;
             for (index, (label, action, primary)) in [
-                ("Cancel", Action::Dismiss, false),
+                (tr("Cancel"), Action::Dismiss, false),
                 (
-                    "Launcher",
+                    tr("Launcher"),
                     Action::ChooseSetupDestination(false),
                     !self.catalog.config.open_directly,
                 ),
                 (
-                    "Game",
+                    tr("Game"),
                     Action::ChooseSetupDestination(true),
                     self.catalog.config.open_directly,
                 ),
@@ -2109,14 +2126,14 @@ impl Launcher {
                 x + 22.0,
                 y + 24.0,
                 my3_text(),
-                "Exit Starling?",
+                tr("Exit Starling?"),
             );
             let bw = (width - 52.0) * 0.5;
             button(
                 &mut ui,
                 &mut self.targets,
                 [x + 20.0, y + 94.0, bw, 42.0],
-                "Cancel",
+                tr("Cancel"),
                 Action::Dismiss,
                 false,
             );
@@ -2124,7 +2141,7 @@ impl Launcher {
                 &mut ui,
                 &mut self.targets,
                 [x + 32.0 + bw, y + 94.0, bw, 42.0],
-                "Exit",
+                tr("Exit"),
                 Action::ConfirmExit,
                 true,
             );
@@ -2222,9 +2239,9 @@ impl Launcher {
             header_y + 2.0,
             my3_text(),
             if self.catalog.installed_sub_tab == InstalledSubTab::Library {
-                "Content Library"
+                tr("Content Library")
             } else {
-                "Profile File Manager"
+                tr("Profile File Manager")
             },
         );
 
@@ -2241,7 +2258,7 @@ impl Launcher {
             ui,
             &mut self.targets,
             lib_rect,
-            "Library",
+            tr("Library"),
             Action::SetInstalledSubTab(InstalledSubTab::Library),
             self.catalog.installed_sub_tab == InstalledSubTab::Library,
         );
@@ -2249,7 +2266,7 @@ impl Launcher {
             ui,
             &mut self.targets,
             fm_rect,
-            "File Manager",
+            tr("File Manager"),
             Action::SetInstalledSubTab(InstalledSubTab::FileManager),
             self.catalog.installed_sub_tab == InstalledSubTab::FileManager,
         );
@@ -2267,7 +2284,7 @@ impl Launcher {
                 34.0,
                 "",
                 &self.catalog.installed_query,
-                "Search installed mods, packs & shaders...",
+                tr("Search installed mods, packs & shaders..."),
                 self.catalog.editing == Some("installed_search"),
             );
             self.targets
@@ -2293,7 +2310,7 @@ impl Launcher {
                 ui,
                 &mut self.targets,
                 imp_r,
-                "+ Import",
+                tr("+ Import"),
                 Action::Import(import_kind),
                 true,
             );
@@ -2310,7 +2327,7 @@ impl Launcher {
                     .filter(|item| filter.matches(item.kind))
                     .count();
                 let lbl = if compact && filter == InstalledFilter::Packs {
-                    format!("Packs ({count})")
+                    trf("Packs ({count})", &[("count", &count.to_string())])
                 } else {
                     format!("{} ({count})", filter.label())
                 };
@@ -2376,16 +2393,16 @@ impl Launcher {
                     top + 18.0,
                     my3_text(),
                     if self.catalog.local.is_empty() {
-                        "No local add-ons installed yet"
+                        tr("No local add-ons installed yet")
                     } else {
-                        "No installed add-ons match your filter"
+                        tr("No installed add-ons match your filter")
                     },
                 );
                 ui.hint_line(
                     content_x + 74.0,
                     top + 42.0,
                     (content_w - 92.0).max(80.0),
-                    "Import .hmod/.jar mods, .zip resource packs, or shader packs — or browse files in File Manager.",
+                    tr("Import .hmod/.jar mods, .zip resource packs, or shader packs — or browse files in File Manager."),
                     my3_muted(),
                 );
                 let cta_y = top + card_h - 46.0;
@@ -2394,7 +2411,7 @@ impl Launcher {
                     ui,
                     &mut self.targets,
                     [content_x + 20.0, cta_y, cta_w, 34.0],
-                    "Import Mod",
+                    tr("Import Mod"),
                     Action::Import(Kind::Mods),
                     true,
                 );
@@ -2402,7 +2419,7 @@ impl Launcher {
                     ui,
                     &mut self.targets,
                     [content_x + 28.0 + cta_w, cta_y, cta_w, 34.0],
-                    "Import Pack",
+                    tr("Import Pack"),
                     Action::Import(Kind::Packs),
                     false,
                 );
@@ -2410,7 +2427,7 @@ impl Launcher {
                     ui,
                     &mut self.targets,
                     [content_x + 36.0 + cta_w * 2.0, cta_y, cta_w, 34.0],
-                    "File Manager",
+                    tr("File Manager"),
                     Action::SetInstalledSubTab(InstalledSubTab::FileManager),
                     false,
                 );
@@ -2501,8 +2518,8 @@ impl Launcher {
                 );
 
                 // Status badge pill ("ACTIVE" vs "OFF")
-                let status_str = if item.enabled { "ACTIVE" } else { "OFF" };
-                let status_w = if item.enabled { 48.0 } else { 34.0 };
+                let status_str = if item.enabled { tr("ACTIVE") } else { tr("OFF") };
+                let status_w = if item.enabled { 52.0 } else { 38.0 };
                 let text_x = content_x + 64.0;
                 let max_title_w = (content_w - 280.0 - status_w).max(60.0);
                 let fitted_title = ui.fit_text(Face::SemiBold, 14.5, &item.title, max_title_w);
@@ -2558,7 +2575,7 @@ impl Launcher {
                     ui,
                     &mut self.targets,
                     export_r,
-                    "Export",
+                    tr("Export"),
                     Action::ExportLocal(orig_idx),
                     false,
                 );
@@ -2566,7 +2583,7 @@ impl Launcher {
                     ui,
                     &mut self.targets,
                     delete_r,
-                    "Delete",
+                    tr("Delete"),
                     Action::DeleteLocal(orig_idx),
                     false,
                 );
@@ -2614,7 +2631,7 @@ impl Launcher {
             ui,
             &mut self.targets,
             [content_x + content_w - right_cta_w, nav_y, imp_btn_w, 30.0],
-            "Import",
+            tr("Import"),
             Action::FmImportHere,
             true,
         );
@@ -2627,7 +2644,7 @@ impl Launcher {
                 new_folder_w,
                 30.0,
             ],
-            "+ Folder",
+            tr("+ Folder"),
             Action::FmOpenNewFolder,
             false,
         );
@@ -2718,7 +2735,7 @@ impl Launcher {
                 ui,
                 &mut self.targets,
                 [rx, root_y, r_w, 26.0],
-                label,
+                tr(label),
                 Action::FmNavigateRoot(rel),
                 active,
             );
@@ -2733,23 +2750,23 @@ impl Launcher {
             .as_ref()
             .map_or(0, |(v, _)| v.len());
         let paste_label = if clip_count > 0 {
-            format!("Paste ({clip_count})")
+            trf("Paste ({count})", &[("count", &clip_count.to_string())])
         } else {
-            "Paste".into()
+            tr("Paste").into()
         };
         let del_label = if sel_count > 0 {
-            format!("Delete ({sel_count})")
+            trf("Delete ({count})", &[("count", &sel_count.to_string())])
         } else {
-            "Delete".into()
+            tr("Delete").into()
         };
         let tools: [(&str, Action, bool); 8] = [
-            ("All", Action::FmSelectAll, false),
-            ("Clear", Action::FmClearSelection, false),
-            ("Copy", Action::FmCopy, sel_count > 0),
-            ("Cut", Action::FmCut, sel_count > 0),
+            (tr("All"), Action::FmSelectAll, false),
+            (tr("Clear"), Action::FmClearSelection, false),
+            (tr("Copy"), Action::FmCopy, sel_count > 0),
+            (tr("Cut"), Action::FmCut, sel_count > 0),
             (&paste_label, Action::FmPaste, clip_count > 0),
-            ("Rename", Action::FmOpenRenameSelected, sel_count == 1),
-            ("Export", Action::FmExportSelected, sel_count > 0),
+            (tr("Rename"), Action::FmOpenRenameSelected, sel_count == 1),
+            (tr("Export"), Action::FmExportSelected, sel_count > 0),
             (&del_label, Action::FmRequestDeleteSelected, sel_count > 0),
         ];
         let t_gap = 4.0;
@@ -2780,13 +2797,13 @@ impl Launcher {
                 content_x + 54.0,
                 top + 18.0,
                 my3_text(),
-                "This folder is empty",
+                tr("This folder is empty"),
             );
             ui.hint_line(
                 content_x + 54.0,
                 top + 40.0,
                 (content_w - 72.0).max(80.0),
-                "Use Import to copy files from Android storage, + Folder to create a directory, or Paste from clipboard.",
+                tr("Use Import to copy files from Android storage, + Folder to create a directory, or Paste from clipboard."),
                 my3_muted(),
             );
             return;
@@ -2910,7 +2927,10 @@ impl Launcher {
                 &entry.name,
             );
             let meta_line = if entry.is_dir {
-                format!("Folder  •  {} item(s)  •  Tap to open", entry.size_bytes)
+                trf(
+                    "Folder  •  {count} item(s)  •  Tap to open",
+                    &[("count", &entry.size_bytes.to_string())],
+                )
             } else {
                 format!(
                     "{}  •  {}  •  {}",
@@ -2936,7 +2956,7 @@ impl Launcher {
                 ui,
                 &mut self.targets,
                 info_r,
-                "Details",
+                tr("Details"),
                 Action::FmOpenDetails(idx),
                 false,
             );
@@ -2944,7 +2964,7 @@ impl Launcher {
                 ui,
                 &mut self.targets,
                 ren_r,
-                "Rename",
+                tr("Rename"),
                 Action::FmOpenRename(idx),
                 false,
             );
@@ -2952,7 +2972,7 @@ impl Launcher {
                 ui,
                 &mut self.targets,
                 del_r,
-                "Delete",
+                tr("Delete"),
                 Action::FmRequestDeleteSingle(idx),
                 false,
             );
@@ -2993,9 +3013,12 @@ impl Launcher {
                 ui.border(mx, my, mw, mh, 20.0, my3_border());
                 ui.icon(Icon::Trash, mx + 20.0, my + 20.0, 22.0, my3_accent());
                 let title = if paths.len() == 1 {
-                    "Delete selected item?".to_owned()
+                    tr("Delete selected item?").to_owned()
                 } else {
-                    format!("Delete {} selected items?", paths.len())
+                    trf(
+                        "Delete {count} selected items?",
+                        &[("count", &paths.len().to_string())],
+                    )
                 };
                 ui.text(
                     Face::SemiBold,
@@ -3019,7 +3042,7 @@ impl Launcher {
                     mx + 20.0,
                     my + 80.0,
                     mw - 40.0,
-                    "This permanently deletes the selected file(s) from this profile and cannot be undone.",
+                    tr("This permanently deletes the selected file(s) from this profile and cannot be undone."),
                     my3_muted(),
                 );
                 let bw = (mw - 52.0) * 0.5;
@@ -3027,7 +3050,7 @@ impl Launcher {
                     ui,
                     &mut self.targets,
                     [mx + 20.0, my + mh - 54.0, bw, 38.0],
-                    "Cancel",
+                    tr("Cancel"),
                     Action::FmCloseModal,
                     false,
                 );
@@ -3035,7 +3058,7 @@ impl Launcher {
                     ui,
                     &mut self.targets,
                     [mx + 32.0 + bw, my + mh - 54.0, bw, 38.0],
-                    "Confirm Delete",
+                    tr("Confirm Delete"),
                     Action::FmConfirmDelete,
                     true,
                 );
@@ -3056,13 +3079,16 @@ impl Launcher {
                     mx + 20.0,
                     my + 16.0,
                     my3_text(),
-                    "Rename File or Folder",
+                    tr("Rename File or Folder"),
                 );
                 ui.hint_line(
                     mx + 20.0,
                     my + 42.0,
                     mw - 40.0,
-                    &format!("Target: /{target_rel} (Slashes and '..' are rejected)"),
+                    &trf(
+                        "Target: /{path} (Slashes and '..' are rejected)",
+                        &[("path", &target_rel)],
+                    ),
                     my3_muted(),
                 );
                 let field_r = ui.text_field(
@@ -3070,9 +3096,9 @@ impl Launcher {
                     my + 68.0,
                     mw - 40.0,
                     48.0,
-                    "NEW NAME",
+                    tr("NEW NAME"),
                     &self.catalog.fm_input_text,
-                    "Enter new filename",
+                    tr("Enter new filename"),
                     self.catalog.editing == Some("fm_rename"),
                 );
                 self.targets.push((field_r, Action::Field("fm_rename")));
@@ -3081,7 +3107,7 @@ impl Launcher {
                     ui,
                     &mut self.targets,
                     [mx + 20.0, my + mh - 52.0, bw, 38.0],
-                    "Cancel",
+                    tr("Cancel"),
                     Action::FmCloseModal,
                     false,
                 );
@@ -3089,7 +3115,7 @@ impl Launcher {
                     ui,
                     &mut self.targets,
                     [mx + 32.0 + bw, my + mh - 52.0, bw, 38.0],
-                    "Save Name",
+                    tr("Save Name"),
                     Action::FmSubmitRename,
                     true,
                 );
@@ -3110,7 +3136,7 @@ impl Launcher {
                     mx + 20.0,
                     my + 16.0,
                     my3_text(),
-                    "Create New Folder",
+                    tr("Create New Folder"),
                 );
                 let loc = if self.catalog.fm_current_dir.is_empty() {
                     "/".to_owned()
@@ -3121,7 +3147,7 @@ impl Launcher {
                     mx + 20.0,
                     my + 42.0,
                     mw - 40.0,
-                    &format!("Location: {loc}"),
+                    &trf("Location: {loc}", &[("loc", &loc)]),
                     my3_muted(),
                 );
                 let field_r = ui.text_field(
@@ -3129,9 +3155,9 @@ impl Launcher {
                     my + 68.0,
                     mw - 40.0,
                     48.0,
-                    "FOLDER NAME",
+                    tr("FOLDER NAME"),
                     &self.catalog.fm_input_text,
-                    "Enter folder name",
+                    tr("Enter folder name"),
                     self.catalog.editing == Some("fm_new_folder"),
                 );
                 self.targets.push((field_r, Action::Field("fm_new_folder")));
@@ -3140,7 +3166,7 @@ impl Launcher {
                     ui,
                     &mut self.targets,
                     [mx + 20.0, my + mh - 52.0, bw, 38.0],
-                    "Cancel",
+                    tr("Cancel"),
                     Action::FmCloseModal,
                     false,
                 );
@@ -3148,7 +3174,7 @@ impl Launcher {
                     ui,
                     &mut self.targets,
                     [mx + 32.0 + bw, my + mh - 52.0, bw, 38.0],
-                    "Create Folder",
+                    tr("Create Folder"),
                     Action::FmSubmitNewFolder,
                     true,
                 );
@@ -3179,13 +3205,18 @@ impl Launcher {
                     Action::FmCloseModal,
                 );
 
-                let meta_summary = format!(
-                    "Path: /{}  •  Kind: {}  •  Size: {} ({} bytes)  •  Modified: {}",
-                    details.rel_path,
-                    details.kind_label,
-                    crate::ha_launcher::catalog::format_file_size(details.size_bytes),
-                    details.size_bytes,
-                    details.modified_label
+                let meta_summary = trf(
+                    "Path: /{path}  •  Kind: {kind}  •  Size: {size} ({bytes} bytes)  •  Modified: {modified}",
+                    &[
+                        ("path", &details.rel_path),
+                        ("kind", &details.kind_label),
+                        (
+                            "size",
+                            &crate::ha_launcher::catalog::format_file_size(details.size_bytes),
+                        ),
+                        ("bytes", &details.size_bytes.to_string()),
+                        ("modified", &details.modified_label),
+                    ],
                 );
                 ui.hint_line(mx + 20.0, my + 40.0, mw - 40.0, &meta_summary, my3_accent());
                 ui.rounded(mx + 18.0, my + 62.0, mw - 36.0, 1.0, 0.0, my3_border());
@@ -3216,7 +3247,7 @@ impl Launcher {
                         ui,
                         &mut self.targets,
                         [mx + 18.0, btn_y, bw, 34.0],
-                        "Rename",
+                        tr("Rename"),
                         Action::FmOpenRename(entry_idx),
                         false,
                     );
@@ -3224,7 +3255,7 @@ impl Launcher {
                         ui,
                         &mut self.targets,
                         [mx + 24.0 + bw, btn_y, bw, 34.0],
-                        "Export",
+                        tr("Export"),
                         Action::FmExportSingle(entry_idx),
                         false,
                     );
@@ -3232,7 +3263,7 @@ impl Launcher {
                         ui,
                         &mut self.targets,
                         [mx + 30.0 + bw * 2.0, btn_y, bw, 34.0],
-                        "Delete",
+                        tr("Delete"),
                         Action::FmRequestDeleteSingle(entry_idx),
                         false,
                     );
@@ -3240,7 +3271,7 @@ impl Launcher {
                         ui,
                         &mut self.targets,
                         [mx + 36.0 + bw * 3.0, btn_y, bw, 34.0],
-                        "Done",
+                        tr("Done"),
                         Action::FmCloseModal,
                         true,
                     );
@@ -3249,7 +3280,7 @@ impl Launcher {
                         ui,
                         &mut self.targets,
                         [mx + mw - 128.0, btn_y, 110.0, 34.0],
-                        "Close",
+                        tr("Close"),
                         Action::FmCloseModal,
                         true,
                     );
@@ -3267,19 +3298,25 @@ impl Launcher {
             let version = modal
                 .versions
                 .get(modal.selected_version)
-                .map_or_else(|| "Latest".to_owned(), |v| v.number.clone());
+                .map_or_else(|| tr("Latest").to_owned(), |v| v.number.clone());
             if let Some(bundled) = modal.bundled_id {
                 if self.catalog.bundled_enabled.contains(bundled) {
-                    "Installed (Tap to Disable)".to_owned()
+                    tr("Installed (Tap to Disable)").to_owned()
                 } else {
-                    format!("Enable Built-in ({version})")
+                    trf("Enable Built-in ({version})", &[("version", &version)])
                 }
             } else if crate::ha_launcher::catalog::native_unsupported(&modal.project) {
-                "Native .hnmod temporarily unsupported on Android".to_owned()
+                tr("Native .hnmod temporarily unsupported on Android").to_owned()
             } else if let Some(state) = self.catalog.download_label(&modal.project) {
                 state
             } else {
-                format!("Download {} ({version})", modal.project.kind.label())
+                trf(
+                    "Download {kind} ({version})",
+                    &[
+                        ("kind", tr(modal.project.kind.label())),
+                        ("version", &version),
+                    ],
+                )
             }
         }) else {
             return;
@@ -3357,15 +3394,18 @@ impl Launcher {
             &fitted_title,
         );
 
-        let mut meta_parts = vec![format!("by {}", modal.author)];
+        let mut meta_parts = vec![trf("by {author}", &[("author", &modal.author)])];
         if modal.downloads > 0 {
-            meta_parts.push(format!("{} downloads", format_downloads(modal.downloads)));
+            meta_parts.push(trf(
+                "{count} downloads",
+                &[("count", &format_downloads(modal.downloads))],
+            ));
         }
         if !modal.license.is_empty() {
             meta_parts.push(modal.license.clone());
         }
         if modal.loading {
-            meta_parts.push("Syncing Modrinth details...".into());
+            meta_parts.push(tr("Syncing Modrinth details...").into());
         }
         let meta_line = meta_parts.join("  •  ");
         let fitted_meta = ui.fit_text(Face::Regular, 12.5, &meta_line, title_max);
@@ -3417,7 +3457,7 @@ impl Launcher {
                 inner_x,
                 cy,
                 my3_accent(),
-                "About Project",
+                tr("About Project"),
             );
         }
         cy += 22.0;
@@ -3438,7 +3478,7 @@ impl Launcher {
                     inner_x,
                     cy,
                     my3_accent(),
-                    "Screenshots",
+                    tr("Screenshots"),
                 );
             }
             cy += 22.0;
@@ -3484,7 +3524,7 @@ impl Launcher {
                 inner_x,
                 cy,
                 my3_accent(),
-                "Available Versions",
+                tr("Available Versions"),
             );
         }
         cy += 24.0;
@@ -3553,7 +3593,7 @@ impl Launcher {
             ui,
             &mut self.targets,
             [mx + 18.0, my + mh - 48.0, 108.0, 38.0],
-            "Close",
+            tr("Close"),
             Action::CloseProjectModal,
             false,
         );
@@ -3607,7 +3647,7 @@ impl Launcher {
             mx + 64.0,
             my + 13.0,
             my3_text(),
-            "Diagnostics & Runtime Health Summary",
+            tr("Diagnostics & Runtime Health Summary"),
         );
         ui.text(
             Face::Regular,
@@ -3615,7 +3655,7 @@ impl Launcher {
             mx + 64.0,
             my + 33.0,
             my3_muted(),
-            "Live renderer pipeline, profile state, error log & telemetry status",
+            tr("Live renderer pipeline, profile state, error log & telemetry status"),
         );
 
         ui.rounded(mx + 16.0, my + 58.0, mw - 32.0, 1.0, 0.0, my3_border());
@@ -3628,53 +3668,50 @@ impl Launcher {
         let card1_y = my + 68.0;
         let card2_y = card1_y + 52.0;
 
-        let gpu_txt = format!(
-            "{}  •  {}% Scale  •  {}",
-            c.renderer.label(),
-            c.game_render_scale(&self.home).percent(),
-            c.device.display_label()
+        let gpu_txt = trf(
+            "{renderer}  •  {scale}% Scale  •  {display}",
+            &[
+                ("renderer", c.renderer.label()),
+                ("scale", &c.game_render_scale(&self.home).percent().to_string()),
+                ("display", &localized_display_hz(c.device.display_hz)),
+            ],
         );
-        let prof_txt = format!(
-            "Profile {}  •  UI {}  •  {}",
-            c.profile + 1,
-            c.ui_scale_label(),
-            c.input_host.label()
+        let prof_txt = trf(
+            "Profile {n}  •  UI {ui}  •  {input}",
+            &[
+                ("n", &(c.profile + 1).to_string()),
+                ("ui", c.ui_scale_label()),
+                ("input", tr(c.input_host.label())),
+            ],
         );
-        let anim_txt = format!(
-            "Launcher Anim: {}  •  Game Anim: {}",
-            if c.disable_launcher_animations {
-                "OFF"
-            } else {
-                "ON"
-            },
-            if c.disable_game_animations {
-                "OFF"
-            } else {
-                "ON"
-            }
+        let on_off = |enabled: bool| if enabled { tr("ON") } else { tr("OFF") };
+        let anim_txt = trf(
+            "Launcher Anim: {launcher}  •  Game Anim: {game}",
+            &[
+                ("launcher", on_off(!c.disable_launcher_animations)),
+                ("game", on_off(!c.disable_game_animations)),
+            ],
         );
-        let perf_txt = format!(
-            "SuperPerf: {}  •  FastUpload: {}  •  ADPF: {}",
-            if c.super_perf_mode { "ON" } else { "OFF" },
-            if c.fast_chunk_upload { "ON" } else { "OFF" },
-            if c.device.performance_hints {
-                "ON"
-            } else {
-                "OFF"
-            }
+        let perf_txt = trf(
+            "SuperPerf: {super_perf}  •  FastUpload: {fast_upload}  •  ADPF: {adpf}",
+            &[
+                ("super_perf", on_off(c.super_perf_mode)),
+                ("fast_upload", on_off(c.fast_chunk_upload)),
+                ("adpf", on_off(c.device.performance_hints)),
+            ],
         );
 
         for (r_idx, (title, val, x_off, y_pos)) in [
-            ("GRAPHICS & DISPLAY PIPELINE", gpu_txt.as_str(), gx, card1_y),
+            (tr("GRAPHICS & DISPLAY PIPELINE"), gpu_txt.as_str(), gx, card1_y),
             (
-                "ACTIVE PROFILE & INPUT HOST",
+                tr("ACTIVE PROFILE & INPUT HOST"),
                 prof_txt.as_str(),
                 gx + half_w + 10.0,
                 card1_y,
             ),
-            ("ANIMATION & MOTION STATE", anim_txt.as_str(), gx, card2_y),
+            (tr("ANIMATION & MOTION STATE"), anim_txt.as_str(), gx, card2_y),
             (
-                "PERFORMANCE & UPLOAD BOOST",
+                tr("PERFORMANCE & UPLOAD BOOST"),
                 perf_txt.as_str(),
                 gx + half_w + 10.0,
                 card2_y,
@@ -3716,7 +3753,7 @@ impl Launcher {
             .ok()
             .map(|e| crate::ha_launcher::diagnostics::redact(&e))
             .unwrap_or_else(|| {
-                "None — last session exited cleanly with zero unhandled errors.".into()
+                tr("None — last session exited cleanly with zero unhandled errors.").into()
             });
 
         ui.text(
@@ -3725,7 +3762,7 @@ impl Launcher {
             gx + 12.0,
             log_y + 6.0,
             my3_accent(),
-            "DIAGNOSTICS SUMMARY & LAST HANDLED ERROR",
+            tr("DIAGNOSTICS SUMMARY & LAST HANDLED ERROR"),
         );
         let fit_sum = ui.fit_text(Face::Regular, 11.0, &summary_str, gw - 24.0);
         ui.text(
@@ -3739,7 +3776,7 @@ impl Launcher {
         let fit_err = ui.fit_text(
             Face::Mono,
             10.2,
-            &format!("Last Error: {err_str}"),
+            &trf("Last Error: {err}", &[("err", &err_str)]),
             gw - 24.0,
         );
         ui.text(
@@ -3758,7 +3795,7 @@ impl Launcher {
             ui,
             &mut self.targets,
             [gx, btn_y, bw3, 36.0],
-            "Close",
+            tr("Close"),
             Action::CloseDiagnosticsSummary,
             false,
         );
@@ -3766,7 +3803,7 @@ impl Launcher {
             ui,
             &mut self.targets,
             [gx + bw3 + 8.0, btn_y, bw3, 36.0],
-            "Open Reports",
+            tr("Open Reports"),
             Action::OpenReportsFolder,
             false,
         );
@@ -3774,7 +3811,7 @@ impl Launcher {
             ui,
             &mut self.targets,
             [gx + (bw3 + 8.0) * 2.0, btn_y, bw3, 36.0],
-            "Export ZIP",
+            tr("Export ZIP"),
             Action::ExportDiagnostics,
             true,
         );
@@ -3801,44 +3838,44 @@ impl Launcher {
                 content_x,
                 62.0 + slide_y,
                 my3_text(),
-                "Settings",
+                tr("Settings"),
             );
 
             let cards: [(Icon, &str, &str, Action); 6] = [
                 (
                     Icon::Monitor,
-                    "Video Settings",
-                    "Rendering, resolution and performance",
+                    tr("Video Settings"),
+                    tr("Rendering, resolution and performance"),
                     Action::SettingsCat(SettingsCategory::Video),
                 ),
                 (
                     Icon::Gear,
-                    "Launcher Settings",
-                    "Theme customization, profiles, DPI scale & preferences",
+                    tr("Launcher Settings"),
+                    tr("Language, theme customization, profiles, DPI scale & preferences"),
                     Action::SettingsCat(SettingsCategory::Launcher),
                 ),
                 (
                     Icon::Gamepad,
-                    "Controls",
-                    "HUD touch layout, buttons, sensitivity and profiles",
+                    tr("Controls"),
+                    tr("HUD touch layout, buttons, sensitivity and profiles"),
                     Action::SettingsCat(SettingsCategory::Controls),
                 ),
                 (
                     Icon::Flask,
-                    "Experimental Stuff",
-                    "Unstable features. We put the weird shit here.",
+                    tr("Experimental Stuff"),
+                    tr("Unstable features. We put the weird shit here."),
                     Action::SettingsCat(SettingsCategory::Experimental),
                 ),
                 (
                     Icon::Terminal,
-                    "Diagnostics",
-                    "Logs, device info and troubleshooting",
+                    tr("Diagnostics"),
+                    tr("Logs, device info and troubleshooting"),
                     Action::SettingsCat(SettingsCategory::Diagnostics),
                 ),
                 (
                     Icon::MicrosoftGrid,
-                    "Account",
-                    "Microsoft and Xbox sign-in",
+                    tr("Account"),
+                    tr("Microsoft and Xbox sign-in"),
                     Action::Account,
                 ),
             ];
@@ -3921,7 +3958,7 @@ impl Launcher {
             ui,
             &mut self.targets,
             [content_x, header_y, 88.0, 32.0],
-            "← Back",
+            tr("← Back"),
             Action::SettingsCat(back_cat),
             false,
         );
@@ -3964,43 +4001,50 @@ impl Launcher {
                 } else {
                     format!("{res_pct}%")
                 };
-                let hz_str = format!("{} v", c.device.display_label());
-                let rd_str = format!("{} chunks", opts.render_distance);
+                let hz_str = format!("{} v", localized_display_hz(c.device.display_hz));
+                let rd_str = trf(
+                    "{count} chunks",
+                    &[("count", &opts.render_distance.to_string())],
+                );
                 let rd_frac = ((opts.render_distance - 2) as f32 / 30.0).clamp(0.0, 1.0);
-                let sd_str = format!("{} chunks", opts.simulation_distance);
+                let sd_str = trf(
+                    "{count} chunks",
+                    &[("count", &opts.simulation_distance.to_string())],
+                );
                 let sd_frac = ((opts.simulation_distance - 5) as f32 / 27.0).clamp(0.0, 1.0);
                 let fov_str = format!("{:.0}°", opts.fov);
                 let fov_frac = ((opts.fov - 30.0) / 80.0).clamp(0.0, 1.0);
-                let preset_str = format!("{} ›", capitalize(&opts.graphics_preset));
+                let preset_cap = capitalize(&opts.graphics_preset);
+                let preset_str = format!("{} ›", tr(&preset_cap));
                 let fps_str = if opts.max_fps >= 260 {
-                    "Unlimited ›".to_owned()
+                    tr("Unlimited ›").to_owned()
                 } else {
-                    format!("{} FPS ›", opts.max_fps)
+                    trf("{fps} FPS ›", &[("fps", &opts.max_fps.to_string())])
                 };
                 let clouds_str = match opts.clouds.as_str() {
-                    "false" => "Off ›",
-                    "fast" => "Fast ›",
-                    _ => "Fancy ›",
+                    "false" => tr("Off ›"),
+                    "fast" => tr("Fast ›"),
+                    _ => tr("Fancy ›"),
                 };
                 let game_anim_off = c.disable_game_animations || touch_cfg.disable_game_animations;
 
                 let mut rows = vec![
                     (
-                        "DISPLAY, RESOLUTION & RENDERER PIPELINE",
-                        "Hardware GPU backend, 3D resolution scale, refresh rate & display geometry",
+                        tr("DISPLAY, RESOLUTION & RENDERER PIPELINE"),
+                        tr("Hardware GPU backend, 3D resolution scale, refresh rate & display geometry"),
                         SettingControl::SectionHeader(c.renderer.label(), Icon::Monitor),
                     ),
                     (
-                        "Rendering backend (Vulkan / GLES)",
-                        "Hardware GPU driver pipeline used when launching Minecraft",
+                        tr("Rendering backend (Vulkan / GLES)"),
+                        tr("Hardware GPU driver pipeline used when launching Minecraft"),
                         SettingControl::Button(&renderer_str, Action::Renderer, true),
                     ),
                     (
-                        "Client resolution scale",
-                        "3D framebuffer resolution percentage (also adjustable live in-game via Floating Menu)",
+                        tr("Client resolution scale"),
+                        tr("3D framebuffer resolution percentage (also adjustable live in-game via Floating Menu)"),
                         if self.catalog.editing == Some("render_scale") {
                             SettingControl::TextField {
-                                label: "SCALE %",
+                                label: tr("SCALE %"),
                                 value: &self.catalog.render_scale_text,
                                 hint: "25 - 200%",
                                 active: true,
@@ -4016,23 +4060,23 @@ impl Launcher {
                         },
                     ),
                     (
-                        "Display refresh rate",
-                        "Preferred Android screen refresh rate (60Hz / 90Hz / 120Hz)",
+                        tr("Display refresh rate"),
+                        tr("Preferred Android screen refresh rate (60Hz / 90Hz / 120Hz)"),
                         SettingControl::Button(&hz_str, Action::DisplayHz, false),
                     ),
                     (
-                        "Immersive fullscreen",
-                        "Hide Android system navigation bars during launcher and gameplay",
+                        tr("Immersive fullscreen"),
+                        tr("Hide Android system navigation bars during launcher and gameplay"),
                         SettingControl::Toggle(c.screen.immersive, Action::Immersive),
                     ),
                     (
-                        "IN-GAME GRAPHICS, DISTANCES & MOTION",
-                        "Chunk visibility, simulation radius, FOV, framerate & animation controls",
-                        SettingControl::SectionHeader("Minecraft Video", Icon::Shaders),
+                        tr("IN-GAME GRAPHICS, DISTANCES & MOTION"),
+                        tr("Chunk visibility, simulation radius, FOV, framerate & animation controls"),
+                        SettingControl::SectionHeader(tr("Minecraft Video"), Icon::Shaders),
                     ),
                     (
-                        "Render Distance",
-                        "Visible chunk radius (6–8 chunks recommended on Mali-G52 with shaders)",
+                        tr("Render Distance"),
+                        tr("Visible chunk radius (6–8 chunks recommended on Mali-G52 with shaders)"),
                         SettingControl::Slider {
                             value_label: &rd_str,
                             fraction: rd_frac,
@@ -4041,8 +4085,8 @@ impl Launcher {
                         },
                     ),
                     (
-                        "Simulation Distance",
-                        "Active entity and block-tick radius around the player",
+                        tr("Simulation Distance"),
+                        tr("Active entity and block-tick radius around the player"),
                         SettingControl::Slider {
                             value_label: &sd_str,
                             fraction: sd_frac,
@@ -4051,8 +4095,8 @@ impl Launcher {
                         },
                     ),
                     (
-                        "Field of View (FOV)",
-                        "Horizontal camera view angle in degrees",
+                        tr("Field of View (FOV)"),
+                        tr("Horizontal camera view angle in degrees"),
                         SettingControl::Slider {
                             value_label: &fov_str,
                             fraction: fov_frac,
@@ -4061,28 +4105,28 @@ impl Launcher {
                         },
                     ),
                     (
-                        "Graphics Quality Preset",
-                        "Cycle between Fast, Fancy and Fabulous rendering modes",
+                        tr("Graphics Quality Preset"),
+                        tr("Cycle between Fast, Fancy and Fabulous rendering modes"),
                         SettingControl::Button(&preset_str, Action::CycleGraphicsPreset, false),
                     ),
                     (
-                        "Max Framerate Ceiling",
-                        "Cap gameplay FPS to save power or unlock for high-refresh displays",
+                        tr("Max Framerate Ceiling"),
+                        tr("Cap gameplay FPS to save power or unlock for high-refresh displays"),
                         SettingControl::Button(&fps_str, Action::CycleMaxFps, false),
                     ),
                     (
-                        "Vertical Sync & Cloud Rendering",
-                        "Tap switch to toggle VSync, or cycle Clouds in in-game video options",
+                        tr("Vertical Sync & Cloud Rendering"),
+                        tr("Tap switch to toggle VSync, or cycle Clouds in in-game video options"),
                         SettingControl::Toggle(opts.vsync, Action::ToggleVsync),
                     ),
                     (
-                        "Menu Background Blur",
-                        "Cached zero-lag backdrop blur when opening inventory or pause menus",
+                        tr("Menu Background Blur"),
+                        tr("Cached zero-lag backdrop blur when opening inventory or pause menus"),
                         SettingControl::Toggle(opts.menu_blur > 0, Action::ToggleMenuBlur),
                     ),
                     (
-                        "Disable In-Game Animations",
-                        "Turn off animated block textures, chunk fade, hand bobbing & UI transitions completely",
+                        tr("Disable In-Game Animations"),
+                        tr("Turn off animated block textures, chunk fade, hand bobbing & UI transitions completely"),
                         SettingControl::Toggle(game_anim_off, Action::ToggleGameAnimations),
                     ),
                 ];
@@ -4122,111 +4166,117 @@ impl Launcher {
             }
             SettingsCategory::Launcher => {
                 let c = &self.catalog.config;
-                let count = 13;
+                let count = 14;
                 let extra_ime = if ime_top_dp.is_some() { 180.0 } else { 0.0 };
                 let max_scroll =
                     (count as f32 * step_y + extra_ime - (list_bottom - list_top)).max(0.0);
                 if self.catalog.editing == Some("server")
                     && let Some(ime_y) = ime_top_dp
                 {
-                    let server_y = list_top + 11.0 * step_y - self.catalog.scroll;
+                    let server_y = list_top + 12.0 * step_y - self.catalog.scroll;
                     if server_y + card_h > ime_y - 12.0 {
-                        self.catalog.scroll = (list_top + 11.0 * step_y + card_h - (ime_y - 16.0))
+                        self.catalog.scroll = (list_top + 12.0 * step_y + card_h - (ime_y - 16.0))
                             .clamp(0.0, max_scroll);
                     }
                 }
                 self.catalog.scroll = self.catalog.scroll.clamp(0.0, max_scroll);
                 self.list_view = Some([list_top, list_bottom, max_scroll]);
 
-                let theme_str = format!("{} ›", c.theme.preset.label());
+                let language_str = format!("{} v", c.language.native_name());
+                let theme_str = format!("{} ›", tr(c.theme.preset.label()));
                 let ui_scale_str = format!("{} v", c.ui_scale_label());
-                let profile_str = format!("Profile {} v", c.profile + 1);
-                let input_str = format!("{} v", c.input_host.label());
+                let profile_str = trf("Profile {n} v", &[("n", &(c.profile + 1).to_string())]);
+                let input_str = format!("{} v", tr(c.input_host.label()));
                 let worker_str = if c.worker_limit == 0 {
-                    "Auto (Big.LITTLE Safe) v".to_owned()
+                    tr("Auto (Big.LITTLE Safe) v").to_owned()
                 } else {
-                    format!("{} threads v", c.worker_limit)
+                    trf("{count} threads v", &[("count", &c.worker_limit.to_string())])
                 };
                 let cache_str = if c.cache_budget_mib == 0 {
-                    "Default (80 MiB) v".to_owned()
+                    tr("Default (80 MiB) v").to_owned()
                 } else {
-                    format!("{} MiB v", c.cache_budget_mib)
+                    trf("{mib} MiB v", &[("mib", &c.cache_budget_mib.to_string())])
                 };
                 let server_str = if c.server.is_empty() {
-                    "Singleplayer / Tap to set".to_owned()
+                    tr("Singleplayer / Tap to set").to_owned()
                 } else {
                     c.server.clone()
                 };
                 let game_anim_off = c.disable_game_animations || touch_cfg.disable_game_animations;
 
-                let rows: [(&str, &str, SettingControl<'_>); 13] = [
+                let rows: [(&str, &str, SettingControl<'_>); 14] = [
                     (
-                        "APPEARANCE, DPI SCALING & MOTION",
-                        "Material 3 Expressive theme studio, adaptive phone DPI scaling & animation toggles",
-                        SettingControl::SectionHeader(c.theme.preset.label(), Icon::Settings),
+                        tr("APPEARANCE, DPI SCALING & MOTION"),
+                        tr("Material 3 Expressive theme studio, adaptive phone DPI scaling & animation toggles"),
+                        SettingControl::SectionHeader(tr(c.theme.preset.label()), Icon::Settings),
                     ),
                     (
-                        "Theme",
-                        "Preset themes, custom solid/accent colors, multi-stop gradients & light/dark mode",
+                        tr("Language"),
+                        tr("Choose interface language (English / Русский) and sync game language"),
+                        SettingControl::Button(&language_str, Action::Language, true),
+                    ),
+                    (
+                        tr("Theme"),
+                        tr("Preset themes, custom solid/accent colors, multi-stop gradients & light/dark mode"),
                         SettingControl::Button(
                             &theme_str,
                             Action::SettingsCat(SettingsCategory::Theme),
-                            true,
+                            false,
                         ),
                     ),
                     (
-                        "Launcher UI scale (Phone DPI)",
-                        "Adapts launcher cards, text and buttons to your screen DPI",
+                        tr("Launcher UI scale (Phone DPI)"),
+                        tr("Adapts launcher cards, text and buttons to your screen DPI"),
                         SettingControl::Button(&ui_scale_str, Action::UiScale, false),
                     ),
                     (
-                        "Disable Launcher Animations",
-                        "Turn off page transitions, nav rail slides, shimmer & modal animations in launcher",
+                        tr("Disable Launcher Animations"),
+                        tr("Turn off page transitions, nav rail slides, shimmer & modal animations in launcher"),
                         SettingControl::Toggle(
                             c.disable_launcher_animations,
                             Action::ToggleLauncherAnimations,
                         ),
                     ),
                     (
-                        "Disable In-Game Animations",
-                        "Turn off animated block textures, chunk fade, view bobbing & HUD animations in-game",
+                        tr("Disable In-Game Animations"),
+                        tr("Turn off animated block textures, chunk fade, view bobbing & HUD animations in-game"),
                         SettingControl::Toggle(game_anim_off, Action::ToggleGameAnimations),
                     ),
                     (
-                        "PROFILES, WORKER THREADS & STORAGE",
-                        "Isolated game profiles, CPU worker threads, RAM cache & direct server launch",
+                        tr("PROFILES, WORKER THREADS & STORAGE"),
+                        tr("Isolated game profiles, CPU worker threads, RAM cache & direct server launch"),
                         SettingControl::SectionHeader(&profile_str, Icon::Folder),
                     ),
                     (
-                        "Active game profile",
-                        "Each profile isolates its own worlds, mods and options",
+                        tr("Active game profile"),
+                        tr("Each profile isolates its own worlds, mods and options"),
                         SettingControl::Button(&profile_str, Action::Profile, false),
                     ),
                     (
-                        "Open directly in the game",
-                        "Start in the selected instance. H > Launcher and the pause menu can still open the launcher",
+                        tr("Open directly in the game"),
+                        tr("Start in the selected instance. H > Launcher and the pause menu can still open the launcher"),
                         SettingControl::Toggle(c.open_directly, Action::ToggleOpenDirectly),
                     ),
                     (
-                        "Input host mode",
-                        "Switch between touchscreen HUD and physical mouse/keyboard",
+                        tr("Input host mode"),
+                        tr("Switch between touchscreen HUD and physical mouse/keyboard"),
                         SettingControl::Button(&input_str, Action::InputHost, false),
                     ),
                     (
-                        "Chunk worker thread ceiling",
-                        "Background worldgen and chunk meshing worker limit",
+                        tr("Chunk worker thread ceiling"),
+                        tr("Background worldgen and chunk meshing worker limit"),
                         SettingControl::Button(&worker_str, Action::WorkerLimit, false),
                     ),
                     (
-                        "Reusable RAM cache budget",
-                        "Pooled audio & mesh buffer cache ceiling",
+                        tr("Reusable RAM cache budget"),
+                        tr("Pooled audio & mesh buffer cache ceiling"),
                         SettingControl::Button(&cache_str, Action::CacheBudget, false),
                     ),
                     (
-                        "Quick-join server address",
-                        "Optional server IP:port to connect immediately on Play",
+                        tr("Quick-join server address"),
+                        tr("Optional server IP:port to connect immediately on Play"),
                         SettingControl::TextField {
-                            label: "SERVER IP",
+                            label: tr("SERVER IP"),
                             value: &c.server,
                             hint: &server_str,
                             active: self.catalog.editing == Some("server"),
@@ -4234,9 +4284,9 @@ impl Launcher {
                         },
                     ),
                     (
-                        "Open game & world folders",
-                        "Manage saves, resource packs and mods in Android Files",
-                        SettingControl::Button("Open Files", Action::GameFiles, false),
+                        tr("Open game & world folders"),
+                        tr("Manage saves, resource packs and mods in Android Files"),
+                        SettingControl::Button(tr("Open Files"), Action::GameFiles, false),
                     ),
                 ];
 
@@ -4346,13 +4396,17 @@ impl Launcher {
                         9.5,
                         [inner_x + 12.0, inner_y + 12.0, 42.0, 20.0],
                         resolved.accent,
-                        "LIVE",
+                        tr("LIVE"),
                     );
                     let p_title = format!(
                         "{} • {} • {}",
-                        theme_cfg.preset.label(),
-                        if resolved.is_light { "Light" } else { "Dark" },
-                        theme_cfg.background_mode.label()
+                        tr(theme_cfg.preset.label()),
+                        if resolved.is_light {
+                            tr("Light")
+                        } else {
+                            tr("Dark")
+                        },
+                        tr(theme_cfg.background_mode.label())
                     );
                     let fit_pt =
                         ui.fit_text(Face::SemiBold, 13.5, &p_title, (inner_w - 190.0).max(80.0));
@@ -4364,17 +4418,20 @@ impl Launcher {
                         resolved.text_primary,
                         &fit_pt,
                     );
-                    let p_sub = format!(
-                        "Accent {}  •  Background {}",
-                        theme_cfg.custom_accent_hex,
-                        if resolved.is_gradient {
-                            format!(
-                                "{} → {}",
-                                theme_cfg.gradient_start_hex, theme_cfg.gradient_end_hex
-                            )
-                        } else {
-                            theme_cfg.custom_bg_hex.clone()
-                        }
+                    let bg_hex_desc = if resolved.is_gradient {
+                        format!(
+                            "{} → {}",
+                            theme_cfg.gradient_start_hex, theme_cfg.gradient_end_hex
+                        )
+                    } else {
+                        theme_cfg.custom_bg_hex.clone()
+                    };
+                    let p_sub = trf(
+                        "Accent {accent}  •  Background {bg}",
+                        &[
+                            ("accent", &theme_cfg.custom_accent_hex),
+                            ("bg", &bg_hex_desc),
+                        ],
                     );
                     let fit_ps =
                         ui.fit_text(Face::Regular, 11.0, &p_sub, (inner_w - 190.0).max(80.0));
@@ -4393,7 +4450,7 @@ impl Launcher {
                         ui,
                         &mut self.targets,
                         reset_r,
-                        "Reset Default",
+                        tr("Reset Default"),
                         Action::ResetTheme,
                         false,
                     );
@@ -4406,8 +4463,8 @@ impl Launcher {
                     let half = (content_w - 10.0) * 0.5;
                     let quarter = (half - 6.0) * 0.5;
                     for (i, (lbl, mode, active)) in [
-                        ("Dark", ThemeAppearance::Dark, !resolved.is_light),
-                        ("Light", ThemeAppearance::Light, resolved.is_light),
+                        (tr("Dark"), ThemeAppearance::Dark, !resolved.is_light),
+                        (tr("Light"), ThemeAppearance::Light, resolved.is_light),
                     ]
                     .into_iter()
                     .enumerate()
@@ -4426,12 +4483,12 @@ impl Launcher {
                     }
                     for (i, (lbl, bmode, active)) in [
                         (
-                            "Solid BG",
+                            tr("Solid BG"),
                             BackgroundMode::Solid,
                             theme_cfg.background_mode == BackgroundMode::Solid,
                         ),
                         (
-                            "Gradient BG",
+                            tr("Gradient BG"),
                             BackgroundMode::Gradient,
                             theme_cfg.background_mode == BackgroundMode::Gradient,
                         ),
@@ -4466,7 +4523,7 @@ impl Launcher {
                     content_x,
                     cy,
                     my3_accent(),
-                    "PRESET THEMES",
+                    tr("PRESET THEMES"),
                 );
                 cy += 22.0;
                 let p_cols = if compact { 2 } else { 4 };
@@ -4528,7 +4585,8 @@ impl Launcher {
                             6.0,
                             color::hex(p_acc, 255),
                         );
-                        let fit_lbl = ui.fit_text(Face::SemiBold, 11.8, preset.label(), p_w - 42.0);
+                        let fit_lbl =
+                            ui.fit_text(Face::SemiBold, 11.8, tr(preset.label()), p_w - 42.0);
                         ui.text(
                             Face::SemiBold,
                             11.8,
@@ -4538,7 +4596,7 @@ impl Launcher {
                             &fit_lbl,
                         );
                         let fit_sub =
-                            ui.fit_text(Face::Regular, 9.5, preset.subtitle(), p_w - 20.0);
+                            ui.fit_text(Face::Regular, 9.5, tr(preset.subtitle()), p_w - 20.0);
                         ui.text(
                             Face::Regular,
                             9.5,
@@ -4561,7 +4619,7 @@ impl Launcher {
                     content_x,
                     cy,
                     my3_accent(),
-                    "CUSTOM ACCENT COLOR",
+                    tr("CUSTOM ACCENT COLOR"),
                 );
                 cy += 22.0;
                 if cy + 52.0 >= list_top && cy <= list_bottom {
@@ -4599,7 +4657,7 @@ impl Launcher {
                         cy + 5.0,
                         114.0,
                         40.0,
-                        "ACCENT HEX",
+                        tr("ACCENT HEX"),
                         &theme_cfg.custom_accent_hex,
                         "#9A7BFF",
                         self.catalog.editing == Some("theme_accent"),
@@ -4619,7 +4677,7 @@ impl Launcher {
                     content_x,
                     cy,
                     my3_accent(),
-                    "CUSTOM SOLID BACKGROUND & SURFACE COLORS",
+                    tr("CUSTOM SOLID BACKGROUND & SURFACE COLORS"),
                 );
                 cy += 22.0;
                 if cy + 52.0 >= list_top && cy <= list_bottom {
@@ -4659,7 +4717,7 @@ impl Launcher {
                         cy + 5.0,
                         108.0,
                         40.0,
-                        "BG HEX",
+                        tr("BG HEX"),
                         &theme_cfg.custom_bg_hex,
                         "#13111C",
                         self.catalog.editing == Some("theme_bg"),
@@ -4675,7 +4733,7 @@ impl Launcher {
                         cy + 5.0,
                         108.0,
                         40.0,
-                        "CARD HEX",
+                        tr("CARD HEX"),
                         &theme_cfg.custom_surface_hex,
                         "#1D192B",
                         self.catalog.editing == Some("theme_surface"),
@@ -4695,7 +4753,7 @@ impl Launcher {
                     content_x,
                     cy,
                     my3_accent(),
-                    "CUSTOM GRADIENT DIRECTION & COLOR STOPS",
+                    tr("CUSTOM GRADIENT DIRECTION & COLOR STOPS"),
                 );
                 cy += 22.0;
                 if cy + 44.0 >= list_top && cy <= list_bottom {
@@ -4706,7 +4764,7 @@ impl Launcher {
                             ui,
                             &mut self.targets,
                             r,
-                            dir.label(),
+                            tr(dir.label()),
                             Action::SetGradientDirection(dir),
                             theme_cfg.gradient_direction == dir,
                         );
@@ -4722,21 +4780,21 @@ impl Launcher {
                     let stop_w = ((content_w - 36.0) / 3.0).max(80.0);
                     for (i, (lbl, hex_val, field_name)) in [
                         (
-                            "Stop 1",
+                            tr("Stop 1"),
                             theme_cfg.gradient_start_hex.as_str(),
                             "theme_grad_start",
                         ),
                         (
                             if theme_cfg.use_three_stops {
-                                "Mid Stop"
+                                tr("Mid Stop")
                             } else {
-                                "Mid (Off)"
+                                tr("Mid (Off)")
                             },
                             theme_cfg.gradient_mid_hex.as_str(),
                             "theme_grad_mid",
                         ),
                         (
-                            "End Stop",
+                            tr("End Stop"),
                             theme_cfg.gradient_end_hex.as_str(),
                             "theme_grad_end",
                         ),
@@ -4770,9 +4828,9 @@ impl Launcher {
                         &mut self.targets,
                         three_r,
                         if theme_cfg.use_three_stops {
-                            "3-Stop Gradient: Enabled"
+                            tr("3-Stop Gradient: Enabled")
                         } else {
-                            "2-Stop Gradient (Tap for 3)"
+                            tr("2-Stop Gradient (Tap for 3)")
                         },
                         Action::ToggleGradientThreeStops,
                         theme_cfg.use_three_stops,
@@ -4780,9 +4838,12 @@ impl Launcher {
                     self.list_targets
                         .push((three_r, Action::ToggleGradientThreeStops));
 
-                    let mid_lbl = format!(
-                        "Mid Stop Position: {:.0}%",
-                        theme_cfg.gradient_mid_pos * 100.0
+                    let mid_lbl = trf(
+                        "Mid Stop Position: {pct}%",
+                        &[(
+                            "pct",
+                            &format!("{:.0}", theme_cfg.gradient_mid_pos * 100.0),
+                        )],
                     );
                     let mid_r = [content_x + half + 8.0, cy, half, 38.0];
                     button(
@@ -4808,13 +4869,15 @@ impl Launcher {
                 let style = touch_cfg.control_style;
                 let is_mcpe = style == crate::ha_launcher::client::touch::ControlStyle::Mcpe;
                 let is_goy = style == crate::ha_launcher::client::touch::ControlStyle::GoyControl;
-                let sys_name = style.label();
+                let sys_name = tr(style.label());
                 let sys_presets =
                     crate::ha_launcher::client::touch::Settings::list_presets(&game_home, style);
-                let preset_label = format!(
-                    "{} ({} presets) v",
-                    touch_cfg.preset_name,
-                    sys_presets.len()
+                let preset_label = trf(
+                    "{preset} ({count} presets) v",
+                    &[
+                        ("preset", &touch_cfg.preset_name),
+                        ("count", &sys_presets.len().to_string()),
+                    ],
                 );
                 let preset_sub = format!(
                     "{}  •  controls/{}/{}.json{}",
@@ -4822,51 +4885,57 @@ impl Launcher {
                     style.storage_subdir(),
                     touch_cfg.preset_id,
                     if touch_cfg.is_default_preset() {
-                        " (Protected Default)"
+                        format!(" ({})", tr("Protected"))
                     } else {
-                        ""
+                        String::new()
                     }
                 );
-                let editor_title = format!("{} Control Editor", sys_name);
+                let editor_title = trf("{style} Control Editor", &[("style", sys_name)]);
                 let editor_sub = match style {
-                    crate::ha_launcher::client::touch::ControlStyle::Mcpe => {
-                        "Customize MCPE controls with exact Minecraft sprites, size, opacity & alignment"
-                    }
+                    crate::ha_launcher::client::touch::ControlStyle::Mcpe => tr(
+                        "Customize MCPE controls with exact Minecraft sprites, size, opacity & alignment",
+                    ),
                     crate::ha_launcher::client::touch::ControlStyle::GoyControl => {
-                        "Customize GoyControl buttons, custom keys, toggle, swipe & pass-through"
+                        tr("Customize GoyControl buttons, custom keys, toggle, swipe & pass-through")
                     }
                 };
-                let preset_row_title = format!("{} Preset Selector", sys_name);
-                let copy_title = format!("Copy {} Preset ('{}')", sys_name, touch_cfg.preset_name);
+                let preset_row_title = trf("{style} Preset Selector", &[("style", sys_name)]);
+                let copy_title = trf(
+                    "Copy {style} Preset ('{preset}')",
+                    &[("style", sys_name), ("preset", &touch_cfg.preset_name)],
+                );
                 let copy_btn_label = if self.catalog.editing == Some("profile_name")
                     && self.catalog.config.preset_edit_mode == "copy"
                 {
-                    "Typing Name..."
+                    tr("Typing Name...")
                 } else if self.catalog.editing == Some("profile_desc")
                     && self.catalog.config.preset_edit_mode == "copy"
                 {
-                    "Typing Desc..."
+                    tr("Typing Desc...")
                 } else {
-                    "Copy Preset"
+                    tr("Copy Preset")
                 };
-                let edit_meta_title = format!("Edit {} Preset Name & Description", sys_name);
+                let edit_meta_title = trf(
+                    "Edit {style} Preset Name & Description",
+                    &[("style", sys_name)],
+                );
                 let edit_meta_sub = if touch_cfg.is_default_preset() {
-                    "Default layout is protected and cannot be renamed or overwritten; use Copy Preset"
+                    tr("Default layout is protected and cannot be renamed or overwritten; use Copy Preset")
                 } else {
-                    "Pencil / Edit: rename or update description of the selected user preset"
+                    tr("Pencil / Edit: rename or update description of the selected user preset")
                 };
                 let edit_meta_btn = if touch_cfg.is_default_preset() {
-                    "Protected"
+                    tr("Protected")
                 } else if self.catalog.editing == Some("profile_name")
                     && self.catalog.config.preset_edit_mode == "edit"
                 {
-                    "Typing Name..."
+                    tr("Typing Name...")
                 } else if self.catalog.editing == Some("profile_desc")
                     && self.catalog.config.preset_edit_mode == "edit"
                 {
-                    "Typing Desc..."
+                    tr("Typing Desc...")
                 } else {
-                    "Edit (Pencil)"
+                    tr("Edit (Pencil)")
                 };
 
                 let mouse_sens = format!("{:.0}%", opts.sensitivity * 200.0);
@@ -4880,22 +4949,22 @@ impl Launcher {
                     ((touch_cfg.virtual_mouse_pointer_scale - 0.50) / 1.50).clamp(0.0, 1.0);
                 let gyro_sens_frac = ((touch_cfg.gyro_sensitivity - 0.20) / 2.80).clamp(0.0, 1.0);
                 let mouse_sens_frac = opts.sensitivity.clamp(0.0, 1.0);
-                let scheme_str = touch_cfg.mode.label();
-                let zone_str = touch_cfg.joystick_style.move_area.label();
+                let scheme_str = tr(touch_cfg.mode.label());
+                let zone_str = tr(touch_cfg.joystick_style.move_area.label());
                 let invert_y_active = opts.invert_y || touch_cfg.invert_y;
                 let sprint_latch_active = opts.toggle_sprint || touch_cfg.sprint_toggle;
 
                 let rows: [(&str, &str, SettingControl<'_>); 27] = [
                     (
-                        "LAYOUT EDITOR & PRESET PROFILES",
-                        "Visual HUD canvas editor, multi-profile switcher, duplication & JSON export",
+                        tr("LAYOUT EDITOR & PRESET PROFILES"),
+                        tr("Visual HUD canvas editor, multi-profile switcher, duplication & JSON export"),
                         SettingControl::SectionHeader(sys_name, Icon::MenuEquals),
                     ),
                     (
                         &editor_title,
                         editor_sub,
                         SettingControl::Button(
-                            "Customize Controls",
+                            tr("Customize Controls"),
                             Action::OpenControlEditor,
                             true,
                         ),
@@ -4907,12 +4976,12 @@ impl Launcher {
                     ),
                     (
                         &copy_title,
-                        "Duplicate selected layout into a new independent preset with custom name & description",
+                        tr("Duplicate selected layout into a new independent preset with custom name & description"),
                         if self.catalog.editing == Some("profile_name") {
                             SettingControl::TextField {
-                                label: "PRESET NAME",
+                                label: tr("PRESET NAME"),
                                 value: &self.catalog.config.custom_profile_name,
-                                hint: "Enter preset name",
+                                hint: tr("Enter preset name"),
                                 active: true,
                                 action: Action::Field("profile_name"),
                             }
@@ -4925,9 +4994,9 @@ impl Launcher {
                         edit_meta_sub,
                         if self.catalog.editing == Some("profile_desc") {
                             SettingControl::TextField {
-                                label: "DESCRIPTION",
+                                label: tr("DESCRIPTION"),
                                 value: &self.catalog.config.custom_profile_desc,
-                                hint: "Enter preset description",
+                                hint: tr("Enter preset description"),
                                 active: true,
                                 action: Action::Field("profile_desc"),
                             }
@@ -4940,18 +5009,18 @@ impl Launcher {
                         },
                     ),
                     (
-                        "Export Active Control Preset",
-                        "Export current layout JSON to Horizon Reports & controls folder",
-                        SettingControl::Button("Export JSON", Action::ExportControlProfile, false),
+                        tr("Export Active Control Preset"),
+                        tr("Export current layout JSON to Horizon Reports & controls folder"),
+                        SettingControl::Button(tr("Export JSON"), Action::ExportControlProfile, false),
                     ),
                     (
-                        "CAMERA LOOK & AIMING SENSITIVITY",
-                        "Touch swipe responsiveness, 3D look multiplier, Y-axis inversion & crosshair mode",
-                        SettingControl::SectionHeader("CAMERA", Icon::Shaders),
+                        tr("CAMERA LOOK & AIMING SENSITIVITY"),
+                        tr("Touch swipe responsiveness, 3D look multiplier, Y-axis inversion & crosshair mode"),
+                        SettingControl::SectionHeader(tr("CAMERA"), Icon::Shaders),
                     ),
                     (
-                        "Sensitivity (Touch Look Speed)",
-                        "Direct finger drag camera rotation speed multiplier",
+                        tr("Sensitivity (Touch Look Speed)"),
+                        tr("Direct finger drag camera rotation speed multiplier"),
                         SettingControl::Slider {
                             value_label: &touch_sens,
                             fraction: touch_sens_frac,
@@ -4960,8 +5029,8 @@ impl Launcher {
                         },
                     ),
                     (
-                        "3D Camera Base Sensitivity",
-                        "Base in-game 3D look sensitivity stored in options.txt",
+                        tr("3D Camera Base Sensitivity"),
+                        tr("Base in-game 3D look sensitivity stored in options.txt"),
                         SettingControl::Slider {
                             value_label: &mouse_sens,
                             fraction: mouse_sens_frac,
@@ -4970,23 +5039,23 @@ impl Launcher {
                         },
                     ),
                     (
-                        "Invert Y-Axis",
-                        "Inverts vertical camera look direction for touch and mouse",
+                        tr("Invert Y-Axis"),
+                        tr("Inverts vertical camera look direction for touch and mouse"),
                         SettingControl::Toggle(invert_y_active, Action::ToggleInvertY),
                     ),
                     (
-                        "Split Touch (Aim & Look)",
-                        "Separates aiming and camera look with center crosshair",
+                        tr("Split Touch (Aim & Look)"),
+                        tr("Separates aiming and camera look with center crosshair"),
                         SettingControl::Toggle(touch_cfg.crosshair(), Action::ToggleSplitControls),
                     ),
                     (
-                        "MOVEMENT, HUD SCALE & ERGONOMICS",
-                        "On-screen button scale, thumbstick vs D-Pad, active touch zone & haptics",
-                        SettingControl::SectionHeader("ERGONOMICS", Icon::Settings),
+                        tr("MOVEMENT, HUD SCALE & ERGONOMICS"),
+                        tr("On-screen button scale, thumbstick vs D-Pad, active touch zone & haptics"),
+                        SettingControl::SectionHeader(tr("ERGONOMICS"), Icon::Settings),
                     ),
                     (
-                        "HUD Button Scale",
-                        "Global size multiplier for on-screen touch buttons",
+                        tr("HUD Button Scale"),
+                        tr("Global size multiplier for on-screen touch buttons"),
                         SettingControl::Slider {
                             value_label: &btn_scale,
                             fraction: btn_scale_frac,
@@ -4995,72 +5064,72 @@ impl Launcher {
                         },
                     ),
                     (
-                        "Movement Control Scheme",
-                        "Switch between classic D-Pad buttons and analog thumb joystick",
+                        tr("Movement Control Scheme"),
+                        tr("Switch between classic D-Pad buttons and analog thumb joystick"),
                         SettingControl::Button(scheme_str, Action::ToggleControlScheme, false),
                     ),
                     (
-                        "Joystick Active Touch Zone",
-                        "Choose Follow Finger, Mid-Bottom Left, Right Side, or Fixed origin",
+                        tr("Joystick Active Touch Zone"),
+                        tr("Choose Follow Finger, Mid-Bottom Left, Right Side, or Fixed origin"),
                         SettingControl::Button(zone_str, Action::CycleJoystickZone, false),
                     ),
                     (
-                        "Left-Handed HUD Mirroring",
-                        "Mirrors movement controls to the right side of the screen",
+                        tr("Left-Handed HUD Mirroring"),
+                        tr("Mirrors movement controls to the right side of the screen"),
                         SettingControl::Toggle(touch_cfg.left_handed, Action::ToggleLeftHanded),
                     ),
                     (
-                        "Toggle Sprint Mode",
-                        "Latch sprint on a single tap instead of holding the sprint button",
+                        tr("Toggle Sprint Mode"),
+                        tr("Latch sprint on a single tap instead of holding the sprint button"),
                         SettingControl::Toggle(sprint_latch_active, Action::ToggleSprintLatch),
                     ),
                     (
-                        "Inventory Walk Controls",
-                        "Keep movement controls active while inventory or chest screens are open",
+                        tr("Inventory Walk Controls"),
+                        tr("Keep movement controls active while inventory or chest screens are open"),
                         SettingControl::Toggle(
                             touch_cfg.inventory_controls,
                             Action::ToggleInventoryControls,
                         ),
                     ),
                     (
-                        "Auto-Jump",
-                        "Automatically jump when walking up 1-block terrain steps",
+                        tr("Auto-Jump"),
+                        tr("Automatically jump when walking up 1-block terrain steps"),
                         SettingControl::Toggle(opts.auto_jump, Action::ToggleAutoJump),
                     ),
                     (
-                        "Control Hub Button",
-                        "Show the top-left control menu button",
+                        tr("Control Hub Button"),
+                        tr("Show the top-left control menu button"),
                         SettingControl::Toggle(
                             touch_cfg.show_control_hub,
                             Action::ToggleControlHub,
                         ),
                     ),
                     (
-                        "UI Vibration",
-                        "Vibration when pressing interface buttons",
+                        tr("UI Vibration"),
+                        tr("Vibration when pressing interface buttons"),
                         SettingControl::Toggle(touch_cfg.ui_vibrate, Action::ToggleTouchUiVibrate),
                     ),
                     (
-                        "Gameplay Vibration",
-                        "Vibration for damage and block breaking",
+                        tr("Gameplay Vibration"),
+                        tr("Vibration for damage and block breaking"),
                         SettingControl::Toggle(touch_cfg.vibrate, Action::ToggleTouchVibrate),
                     ),
                     (
-                        "VIRTUAL MOUSE & GYROSCOPE MOTION",
-                        "Windows 11 menu cursor scaling and motion-assisted gyroscope aiming",
-                        SettingControl::SectionHeader("POINTER & GYRO", Icon::Play),
+                        tr("VIRTUAL MOUSE & GYROSCOPE MOTION"),
+                        tr("Windows 11 menu cursor scaling and motion-assisted gyroscope aiming"),
+                        SettingControl::SectionHeader(tr("POINTER & GYRO"), Icon::Play),
                     ),
                     (
-                        "Authoritative Virtual Mouse",
-                        "Enable virtual mouse pointer in menus and on-demand in GoyControl",
+                        tr("Authoritative Virtual Mouse"),
+                        tr("Enable virtual mouse pointer in menus and on-demand in GoyControl"),
                         SettingControl::Toggle(
                             touch_cfg.virtual_mouse_enabled,
                             Action::ToggleVirtualMouseEnabled,
                         ),
                     ),
                     (
-                        "Virtual Cursor Scale",
-                        "Adjust size of the Windows 11 virtual mouse arrow in menus",
+                        tr("Virtual Cursor Scale"),
+                        tr("Adjust size of the Windows 11 virtual mouse arrow in menus"),
                         SettingControl::Slider {
                             value_label: &ptr_size,
                             fraction: ptr_size_frac,
@@ -5069,13 +5138,13 @@ impl Launcher {
                         },
                     ),
                     (
-                        "Gyroscope Aiming",
-                        "Tilt your phone for fine bow and crosshair aiming adjustments",
+                        tr("Gyroscope Aiming"),
+                        tr("Tilt your phone for fine bow and crosshair aiming adjustments"),
                         SettingControl::Toggle(touch_cfg.gyroscope, Action::ToggleGyro),
                     ),
                     (
-                        "Gyroscope Sensitivity",
-                        "Fine-tune motion tilt speed when Gyroscope Aiming is enabled",
+                        tr("Gyroscope Sensitivity"),
+                        tr("Fine-tune motion tilt speed when Gyroscope Aiming is enabled"),
                         SettingControl::Slider {
                             value_label: &gyro_sens,
                             fraction: gyro_sens_frac,
@@ -5098,18 +5167,18 @@ impl Launcher {
                     let half_w = (content_w - 10.0) * 0.5;
                     for (i, (title, sub, badge, selected, action)) in [
                         (
-                            "MCPE (Default)",
-                            "Vanilla touch sprites, D-Pad & thumbstick",
-                            "CLASSIC HUD",
+                            tr("MCPE (Default)"),
+                            tr("Vanilla touch sprites, D-Pad & thumbstick"),
+                            tr("CLASSIC HUD"),
                             is_mcpe,
                             Action::SelectControlMode(
                                 crate::ha_launcher::client::touch::ControlStyle::Mcpe,
                             ),
                         ),
                         (
-                            "GoyControl",
-                            "Custom multi-bind HUD, macros & pass-through",
-                            "PRO OVERLAY",
+                            tr("GoyControl"),
+                            tr("Custom multi-bind HUD, macros & pass-through"),
+                            tr("PRO OVERLAY"),
                             is_goy,
                             Action::SelectControlMode(
                                 crate::ha_launcher::client::touch::ControlStyle::GoyControl,
@@ -5185,7 +5254,7 @@ impl Launcher {
                             8.5,
                             [chip_x + 4.0, picker_y + 10.0, chip_w - 8.0, 20.0],
                             if selected { my3_accent() } else { my3_muted() },
-                            if selected { "ACTIVE" } else { badge },
+                            if selected { tr("ACTIVE") } else { badge },
                         );
                         let text_x = rx + 44.0;
                         let max_w = (half_w - 134.0).max(56.0);
@@ -5239,70 +5308,70 @@ impl Launcher {
                 self.list_view = Some([list_top, list_bottom, max_scroll]);
 
                 let active_mode_badge = if c.super_perf_mode {
-                    "Super Perf Active"
+                    tr("Super Perf Active")
                 } else if c.battery_perf_mode {
-                    "Battery Saver Active"
+                    tr("Battery Saver Active")
                 } else if c.max_fps_mode {
-                    "260 FPS Uncapped"
+                    tr("260 FPS Uncapped")
                 } else {
-                    "Balanced Default"
+                    tr("Balanced Default")
                 };
 
                 let rows: [(&str, &str, SettingControl<'_>); 10] = [
                     (
-                        "PERFORMANCE PROFILES & GPU PIPELINE",
-                        "Hardware-tuned presets for Mali-G52 / Adreno GPUs and high-refresh displays",
+                        tr("PERFORMANCE PROFILES & GPU PIPELINE"),
+                        tr("Hardware-tuned presets for Mali-G52 / Adreno GPUs and high-refresh displays"),
                         SettingControl::SectionHeader(active_mode_badge, Icon::Flask),
                     ),
                     (
-                        "Super Performance Mode",
-                        "Aggressive chunk culling, fast clouds, minimal particles & Vulkan batching",
+                        tr("Super Performance Mode"),
+                        tr("Aggressive chunk culling, fast clouds, minimal particles & Vulkan batching"),
                         SettingControl::Toggle(c.super_perf_mode, Action::ToggleSuperPerf),
                     ),
                     (
-                        "Battery Performance Mode",
-                        "Caps framerate to 60 FPS with VSync and reduces background worker wakeups",
+                        tr("Battery Performance Mode"),
+                        tr("Caps framerate to 60 FPS with VSync and reduces background worker wakeups"),
                         SettingControl::Toggle(c.battery_perf_mode, Action::ToggleBatteryPerf),
                     ),
                     (
-                        "Max FPS Mode (Uncapped 260 FPS)",
-                        "Disables VSync, unlocks framerate ceiling and requests maximum display Hz",
+                        tr("Max FPS Mode (Uncapped 260 FPS)"),
+                        tr("Disables VSync, unlocks framerate ceiling and requests maximum display Hz"),
                         SettingControl::Toggle(c.max_fps_mode, Action::ToggleMaxFpsMode),
                     ),
                     (
-                        "LOW-LATENCY INPUT, STREAMING & SCHEDULER",
-                        "Direct touch dispatch, 4 MiB chunk upload budget boost & Android ADPF thermal hints",
-                        SettingControl::SectionHeader("Engine Tuning", Icon::Gear),
+                        tr("LOW-LATENCY INPUT, STREAMING & SCHEDULER"),
+                        tr("Direct touch dispatch, 4 MiB chunk upload budget boost & Android ADPF thermal hints"),
+                        SettingControl::SectionHeader(tr("Engine Tuning"), Icon::Gear),
                     ),
                     (
-                        "Zero-Latency Touch Pipeline",
-                        "Bypasses redundant pointer filtering for instant camera & virtual mouse response",
+                        tr("Zero-Latency Touch Pipeline"),
+                        tr("Bypasses redundant pointer filtering for instant camera & virtual mouse response"),
                         SettingControl::Toggle(
                             c.zero_latency_touch,
                             Action::ToggleZeroLatencyTouch,
                         ),
                     ),
                     (
-                        "Fast Chunk Mesh Upload Boost",
-                        "Increases per-frame GPU upload budget to 4 MiB to eliminate movement stutter",
+                        tr("Fast Chunk Mesh Upload Boost"),
+                        tr("Increases per-frame GPU upload budget to 4 MiB to eliminate movement stutter"),
                         SettingControl::Toggle(c.fast_chunk_upload, Action::ToggleFastChunkUpload),
                     ),
                     (
-                        "Android ADPF Performance Hints",
-                        "Sends real-time CPU thermal & frame-work hints to the Android scheduler",
+                        tr("Android ADPF Performance Hints"),
+                        tr("Sends real-time CPU thermal & frame-work hints to the Android scheduler"),
                         SettingControl::Toggle(
                             c.device.performance_hints,
                             Action::PerformanceHints,
                         ),
                     ),
                     (
-                        "Detailed GPU Pass Profiling",
-                        "Records per-pass GPU timings in diagnostic reports (adds minor overhead)",
+                        tr("Detailed GPU Pass Profiling"),
+                        tr("Records per-pass GPU timings in diagnostic reports (adds minor overhead)"),
                         SettingControl::Toggle(c.device.gpu_profile, Action::GpuProfile),
                     ),
                     (
-                        "Experimental Leaf Culling",
-                        "Simplifies dense foliage and changes its appearance; applies on next Play",
+                        tr("Experimental Leaf Culling"),
+                        tr("Simplifies dense foliage and changes its appearance; applies on next Play"),
                         SettingControl::Toggle(
                             c.experimental_leaf_culling,
                             Action::ToggleExperimentalLeaves,
@@ -5345,46 +5414,46 @@ impl Launcher {
 
                 let has_err = self.home.join("android-error.txt").is_file();
                 let health_badge = if has_err {
-                    "Crash Log Recorded"
+                    tr("Crash Log Recorded")
                 } else {
-                    "Runtime Healthy"
+                    tr("Runtime Healthy")
                 };
 
                 let rows: [(&str, &str, SettingControl<'_>); 7] = [
                     (
-                        "RUNTIME HEALTH & CRASH DIAGNOSTICS",
-                        "Live engine summary, shader/Vulkan health check, crash logs & ZIP bundle export",
+                        tr("RUNTIME HEALTH & CRASH DIAGNOSTICS"),
+                        tr("Live engine summary, shader/Vulkan health check, crash logs & ZIP bundle export"),
                         SettingControl::SectionHeader(health_badge, Icon::Terminal),
                     ),
                     (
-                        "Inspect logs & device summary",
-                        "Open interactive Diagnostics & Runtime Health Summary dialog",
-                        SettingControl::Button("View Summary", Action::Logs, true),
+                        tr("Inspect logs & device summary"),
+                        tr("Open interactive Diagnostics & Runtime Health Summary dialog"),
+                        SettingControl::Button(tr("View Summary"), Action::Logs, true),
                     ),
                     (
-                        "Export diagnostic report (.zip)",
-                        "Packages logs and device info into a local ZIP for troubleshooting",
-                        SettingControl::Button("Export ZIP", Action::ExportDiagnostics, false),
+                        tr("Export diagnostic report (.zip)"),
+                        tr("Packages logs and device info into a local ZIP for troubleshooting"),
+                        SettingControl::Button(tr("Export ZIP"), Action::ExportDiagnostics, false),
                     ),
                     (
-                        "FRAME TELEMETRY & WORLD STORAGE",
-                        "JSONL frame-time recorder and direct access to profile world saves",
-                        SettingControl::SectionHeader("Telemetry & Saves", Icon::Folder),
+                        tr("FRAME TELEMETRY & WORLD STORAGE"),
+                        tr("JSONL frame-time recorder and direct access to profile world saves"),
+                        SettingControl::SectionHeader(tr("Telemetry & Saves"), Icon::Folder),
                     ),
                     (
-                        "Record gameplay performance",
-                        "Captures frame-time and chunk-build telemetry during Play (up to 30 min)",
+                        tr("Record gameplay performance"),
+                        tr("Captures frame-time and chunk-build telemetry during Play (up to 30 min)"),
                         SettingControl::Toggle(c.record_performance, Action::RecordPerformance),
                     ),
                     (
-                        "Export raw performance data (.jsonl)",
-                        "Share or inspect recorded frame telemetry in Android Files",
-                        SettingControl::Button("Export JSONL", Action::ExportPerformance, false),
+                        tr("Export raw performance data (.jsonl)"),
+                        tr("Share or inspect recorded frame telemetry in Android Files"),
+                        SettingControl::Button(tr("Export JSONL"), Action::ExportPerformance, false),
                     ),
                     (
-                        "World backup & file manager",
-                        "Open worlds folder in system Files to back up or copy saves",
-                        SettingControl::Button("World Files", Action::WorldFiles, false),
+                        tr("World backup & file manager"),
+                        tr("Open worlds folder in system Files to back up or copy saves"),
+                        SettingControl::Button(tr("World Files"), Action::WorldFiles, false),
                     ),
                 ];
 
@@ -5489,7 +5558,7 @@ impl Launcher {
                 self.install_cancelled.store(true, Ordering::Relaxed);
                 self.install_paused.store(false, Ordering::Relaxed);
                 self.worker = None;
-                self.catalog.status = "Game preparation cancelled.".into();
+                self.catalog.status = tr("Game preparation cancelled.").into();
             }
             Some(Action::PauseCatalogDownload) => {
                 self.catalog.toggle_pause();
@@ -5561,10 +5630,20 @@ impl Launcher {
                 crate::ha_launcher::client::ui_theme::set_ui_scale_percent(pct);
                 self.catalog.config.save(&self.home)?;
                 self.chooser = None;
-                self.catalog.status = format!(
-                    "Launcher UI scale set to {}.",
-                    self.catalog.config.ui_scale_label()
+                self.catalog.status = trf(
+                    "Launcher UI scale set to {scale}.",
+                    &[("scale", self.catalog.config.ui_scale_label())],
                 );
+            }
+            Some(Action::Language) => self.open_chooser(chooser::Kind::Language),
+            Some(Action::ChooseLanguage(lang)) => {
+                self.catalog.config.language = lang;
+                i18n::apply(lang);
+                self.catalog.config.save(&self.home)?;
+                self.catalog.config.apply_language_to_game(&self.home);
+                self.chooser = None;
+                self.catalog.status =
+                    trf("Language set to {lang}.", &[("lang", lang.native_name())]);
             }
             // Video settings mutations
             Some(Action::RenderScaleDelta(delta)) => {
@@ -5642,9 +5721,9 @@ impl Launcher {
                 self.catalog.config.save(&self.home)?;
                 self.catalog.config.apply_experimental_to_game(&self.home);
                 self.catalog.status = if self.catalog.config.super_perf_mode {
-                    "Super Performance Mode enabled: fast chunk culling, minimal particles & Vulkan batching."
+                    tr("Super Performance Mode enabled: fast chunk culling, minimal particles & Vulkan batching.")
                 } else {
-                    "Super Performance Mode disabled."
+                    tr("Super Performance Mode disabled.")
                 }
                 .into();
             }
@@ -5660,9 +5739,9 @@ impl Launcher {
                 self.catalog.config.save(&self.home)?;
                 self.catalog.config.apply_experimental_to_game(&self.home);
                 self.catalog.status = if self.catalog.config.battery_perf_mode {
-                    "Battery Performance Mode enabled: 60 FPS cap with VSync and balanced workers."
+                    tr("Battery Performance Mode enabled: 60 FPS cap with VSync and balanced workers.")
                 } else {
-                    "Battery Performance Mode disabled."
+                    tr("Battery Performance Mode disabled.")
                 }
                 .into();
             }
@@ -5674,9 +5753,9 @@ impl Launcher {
                 self.catalog.config.save(&self.home)?;
                 self.catalog.config.apply_experimental_to_game(&self.home);
                 self.catalog.status = if self.catalog.config.max_fps_mode {
-                    "Max FPS Mode enabled: 260 FPS uncapped with VSync disabled."
+                    tr("Max FPS Mode enabled: 260 FPS uncapped with VSync disabled.")
                 } else {
-                    "Max FPS Mode disabled."
+                    tr("Max FPS Mode disabled.")
                 }
                 .into();
             }
@@ -5684,9 +5763,9 @@ impl Launcher {
                 self.catalog.config.zero_latency_touch = !self.catalog.config.zero_latency_touch;
                 self.catalog.config.save(&self.home)?;
                 self.catalog.status = if self.catalog.config.zero_latency_touch {
-                    "Zero-Latency Touch Pipeline active."
+                    tr("Zero-Latency Touch Pipeline active.")
                 } else {
-                    "Standard touch pipeline active."
+                    tr("Standard touch pipeline active.")
                 }
                 .into();
             }
@@ -5699,9 +5778,9 @@ impl Launcher {
                 self.catalog.config.save(&self.home)?;
                 self.catalog.config.apply_experimental_to_game(&self.home);
                 self.catalog.status = if self.catalog.config.fast_chunk_upload {
-                    "Fast Chunk Mesh Upload Boost active."
+                    tr("Fast Chunk Mesh Upload Boost active.")
                 } else {
-                    "Standard chunk mesh upload active."
+                    tr("Standard chunk mesh upload active.")
                 }
                 .into();
             }
@@ -5712,10 +5791,12 @@ impl Launcher {
                     &game_home.join("horizon-touch.json"),
                 );
                 touch.switch_control_system(&game_home, style);
-                self.catalog.status = format!(
-                    "Control Mode set to {} (Active preset: '{}').",
-                    style.label(),
-                    touch.preset_name
+                self.catalog.status = trf(
+                    "Control Mode set to {style} (Active preset: '{preset}').",
+                    &[
+                        ("style", tr(style.label())),
+                        ("preset", &touch.preset_name),
+                    ],
                 );
             }
             Some(Action::OpenControlEditor) => {
@@ -5735,10 +5816,12 @@ impl Launcher {
                     } else {
                         let _ = tc.settings.save_to(&game_home.join("horizon-touch.json"));
                     }
-                    self.catalog.status = format!(
-                        "Saved {} preset '{}'.",
-                        tc.settings.control_style.label(),
-                        tc.settings.preset_name
+                    self.catalog.status = trf(
+                        "Saved {style} preset '{preset}'.",
+                        &[
+                            ("style", tr(tc.settings.control_style.label())),
+                            ("preset", &tc.settings.preset_name),
+                        ],
                     );
                 }
             }
@@ -5755,11 +5838,13 @@ impl Launcher {
                     crate::ha_launcher::client::touch::Settings::list_presets(&game_home, style);
                 if let Some(meta) = presets.get(idx as usize) {
                     touch.select_preset(&game_home, style, &meta.id);
-                    self.catalog.status = format!(
-                        "Selected {} preset '{}' ({}).",
-                        style.label(),
-                        meta.name,
-                        meta.description
+                    self.catalog.status = trf(
+                        "Selected {style} preset '{preset}' ({desc}).",
+                        &[
+                            ("style", tr(style.label())),
+                            ("preset", &meta.name),
+                            ("desc", &meta.description),
+                        ],
                     );
                 }
                 self.chooser = None;
@@ -5774,9 +5859,9 @@ impl Launcher {
                 self.catalog.config.custom_profile_desc = touch.preset_description.clone();
                 self.catalog.editing = Some("profile_name");
                 crate::ha_launcher::platform::show(&self.catalog.config.custom_profile_name);
-                self.catalog.status = format!(
-                    "Step 1/2: Enter new {} preset name and press Enter.",
-                    touch.control_style.label()
+                self.catalog.status = trf(
+                    "Step 1/2: Enter new {style} preset name and press Enter.",
+                    &[("style", tr(touch.control_style.label()))],
                 );
             }
             Some(Action::EditActivePresetMeta) => {
@@ -5785,9 +5870,9 @@ impl Launcher {
                     &game_home.join("horizon-touch.json"),
                 );
                 if touch.is_default_preset() {
-                    self.catalog.status = format!(
-                        "{} Default preset is protected and cannot be renamed or overwritten. Use 'Copy Preset' to create an editable copy.",
-                        touch.control_style.label()
+                    self.catalog.status = trf(
+                        "{style} Default preset is protected and cannot be renamed or overwritten. Use 'Copy Preset' to create an editable copy.",
+                        &[("style", tr(touch.control_style.label()))],
                     );
                 } else {
                     self.catalog.config.preset_edit_mode = "edit".into();
@@ -5795,9 +5880,9 @@ impl Launcher {
                     self.catalog.config.custom_profile_desc = touch.preset_description.clone();
                     self.catalog.editing = Some("profile_name");
                     crate::ha_launcher::platform::show(&self.catalog.config.custom_profile_name);
-                    self.catalog.status = format!(
-                        "Step 1/2: Edit {} preset name and press Enter.",
-                        touch.control_style.label()
+                    self.catalog.status = trf(
+                        "Step 1/2: Edit {style} preset name and press Enter.",
+                        &[("style", tr(touch.control_style.label()))],
                     );
                 }
             }
@@ -5811,9 +5896,9 @@ impl Launcher {
                 self.catalog.config.custom_profile_desc = touch.preset_description.clone();
                 self.catalog.editing = Some("profile_name");
                 crate::ha_launcher::platform::show(&self.catalog.config.custom_profile_name);
-                self.catalog.status = format!(
-                    "Step 1/2: Enter new {} preset name and press Enter.",
-                    touch.control_style.label()
+                self.catalog.status = trf(
+                    "Step 1/2: Enter new {style} preset name and press Enter.",
+                    &[("style", tr(touch.control_style.label()))],
                 );
             }
             Some(Action::ExportControlProfile) => {
@@ -5829,11 +5914,13 @@ impl Launcher {
                             .to_string_lossy()
                             .into_owned();
                         let _ = crate::ha_launcher::platform::open_documents("reports");
-                        self.catalog.status = format!(
-                            "Exported '{}' to Reports & controls/{}/{}.json.",
-                            file_name,
-                            touch.control_style.storage_subdir(),
-                            touch.preset_id
+                        self.catalog.status = trf(
+                            "Exported '{file}' to Reports & controls/{dir}/{id}.json.",
+                            &[
+                                ("file", &file_name),
+                                ("dir", touch.control_style.storage_subdir()),
+                                ("id", &touch.preset_id),
+                            ],
                         );
                     }
                     Err(e) => self.catalog.status = e.to_string(),
@@ -5852,10 +5939,12 @@ impl Launcher {
                 let _ = crate::ha_launcher::platform::open_documents(
                     crate::ha_launcher::document_store::ROOT,
                 );
-                self.catalog.status = format!(
-                    "Place any .json preset file in controls/{}/ and select it under {} Preset Selector.",
-                    touch.control_style.storage_subdir(),
-                    touch.control_style.label()
+                self.catalog.status = trf(
+                    "Place any .json preset file in controls/{dir}/ and select it under {style} Preset Selector.",
+                    &[
+                        ("dir", touch.control_style.storage_subdir()),
+                        ("style", tr(touch.control_style.label())),
+                    ],
                 );
             }
             Some(Action::MouseSensDelta(delta)) => {
@@ -5969,15 +6058,15 @@ impl Launcher {
                 self.catalog.config.cache_budget_mib = mib.min(1024);
                 self.catalog.config.save(&self.home)?;
                 self.chooser = None;
-                self.catalog.status = "Disposable cache budget saved. Applies on next Play; not a total RAM or VRAM limit.".into();
+                self.catalog.status = tr("Disposable cache budget saved. Applies on next Play; not a total RAM or VRAM limit.").into();
             }
             Some(Action::ToggleBundled(id)) => {
                 self.toggle_bundled_mod(id)?;
             }
             Some(Action::GameFiles) => {
                 self.catalog.status = if crate::ha_launcher::platform::open_documents(crate::ha_launcher::document_store::ROOT) {
-                    "Game files opened. Worlds, mods, packs, shaders and reports are available here."
-                } else { "Open system Files > Starling." }.into();
+                    tr("Game files opened. Worlds, mods, packs, shaders and reports are available here.")
+                } else { tr("Open system Files > Starling.") }.into();
             }
             Some(Action::WorldFiles) => {
                 let id = crate::ha_launcher::document_store::folder_id(
@@ -5985,15 +6074,15 @@ impl Launcher {
                     "worlds",
                 );
                 self.catalog.status = if crate::ha_launcher::platform::open_documents(&id) {
-                    "In Android Files, select a complete world folder, then Copy to a folder you choose."
-                } else { "Open system Files > Starling > Worlds. Copy complete world folders while the game is closed." }.into();
+                    tr("In Android Files, select a complete world folder, then Copy to a folder you choose.")
+                } else { tr("Open system Files > Starling > Worlds. Copy complete world folders while the game is closed.") }.into();
             }
             Some(Action::WorkerLimit) => self.open_chooser(chooser::Kind::WorkerLimit),
             Some(Action::ChooseWorkerLimit(limit)) => {
                 self.catalog.config.worker_limit = limit.min(64);
                 self.catalog.config.save(&self.home)?;
                 self.chooser = None;
-                self.catalog.status = "Chunk worker ceiling saved. Applies on the next Play; other engine threads are unchanged.".into();
+                self.catalog.status = tr("Chunk worker ceiling saved. Applies on the next Play; other engine threads are unchanged.").into();
             }
             Some(Action::DisplayHz) => self.open_chooser(chooser::Kind::DisplayHz),
             Some(Action::ChooseDisplayHz(hz)) => {
@@ -6005,13 +6094,13 @@ impl Launcher {
             }
             Some(Action::PerformanceHints) => {
                 self.catalog.config.device.performance_hints ^= true;
-                self.catalog.status="ADPF gives Android CPU frame-work hints on supported devices. It does not cap FPS or guarantee a speedup.".into();
+                self.catalog.status = tr("ADPF gives Android CPU frame-work hints on supported devices. It does not cap FPS or guarantee a speedup.").into();
                 self.catalog.config.save(&self.home)?;
                 crate::ha_launcher::device_runtime::configure(self.catalog.config.device);
             }
             Some(Action::GpuProfile) => {
                 self.catalog.config.device.gpu_profile ^= true;
-                self.catalog.status="Detailed GPU profiling records diagnostics and has overhead. Reports remain on this device.".into();
+                self.catalog.status = tr("Detailed GPU profiling records diagnostics and has overhead. Reports remain on this device.").into();
                 self.catalog.config.save(&self.home)?;
                 crate::ha_launcher::device_runtime::configure(self.catalog.config.device);
             }
@@ -6040,9 +6129,9 @@ impl Launcher {
                     folder,
                 );
                 self.catalog.status = if crate::ha_launcher::platform::open_documents(&id) {
-                    "Opened in Files. Return here after copying files.".into()
+                    tr("Opened in Files. Return here after copying files.").into()
                 } else {
-                    "Open the system Files app and choose Starling.".into()
+                    tr("Open the system Files app and choose Starling.").into()
                 };
             }
             Some(Action::Import(kind)) => {
@@ -6069,9 +6158,9 @@ impl Launcher {
             }
             Some(Action::Repository) => {
                 self.catalog.status = if crate::ha_launcher::platform::open_repository() {
-                    "Repository opened in browser."
+                    tr("Repository opened in browser.")
                 } else {
-                    "No browser available to open the repository."
+                    tr("No browser available to open the repository.")
                 }
                 .into();
             }
@@ -6351,8 +6440,13 @@ impl Launcher {
                     if let Err(e) = std::fs::remove_dir_all(&dir)
                         && e.kind() != std::io::ErrorKind::NotFound
                     {
-                        self.catalog.status =
-                            format!("Profile {} was not deleted: {e}", profile + 1);
+                        self.catalog.status = trf(
+                            "Profile {n} was not deleted: {error}",
+                            &[
+                                ("n", &(profile + 1).to_string()),
+                                ("error", &e.to_string()),
+                            ],
+                        );
                     }
                     if self.catalog.config.profile == profile {
                         self.catalog.config.profile = 0;
@@ -6371,10 +6465,11 @@ impl Launcher {
             Some(Action::Logs) => {
                 self.catalog.status = crate::ha_launcher::diagnostics::summary(&self.home);
                 if let Ok(error) = std::fs::read_to_string(self.home.join("android-error.txt")) {
-                    self.catalog.status = format!(
-                        "Last handled error: {}. {}",
-                        crate::ha_launcher::diagnostics::redact(&error),
-                        self.catalog.status
+                    let redacted = crate::ha_launcher::diagnostics::redact(&error);
+                    let summary = self.catalog.status.clone();
+                    self.catalog.status = trf(
+                        "Last handled error: {err}. {summary}",
+                        &[("err", &redacted), ("summary", &summary)],
                     );
                 }
                 self.diagnostics_modal_open = true;
@@ -6385,21 +6480,21 @@ impl Launcher {
             Some(Action::OpenReportsFolder) => {
                 self.diagnostics_modal_open = false;
                 self.catalog.status = if crate::ha_launcher::platform::open_documents("reports") {
-                    "Opened Reports folder in system Files.".into()
+                    tr("Opened Reports folder in system Files.").into()
                 } else {
-                    "Reports are saved in Starling's diagnostics.".into()
+                    tr("Reports are saved in Starling's diagnostics.").into()
                 };
             }
             Some(Action::ToggleOpenDirectly) => {
                 self.catalog.config.open_directly = !self.catalog.config.open_directly;
                 self.catalog.config.save(&self.home)?;
                 self.catalog.status = if self.catalog.config.open_directly {
-                    format!(
-                        "Starling now opens directly in profile {}. Press Launcher in the H menu or the pause menu to come back.",
-                        self.catalog.config.profile + 1
+                    trf(
+                        "Starling now opens directly in profile {n}. Press Launcher in the H menu or the pause menu to come back.",
+                        &[("n", &(self.catalog.config.profile + 1).to_string())],
                     )
                 } else {
-                    "Starling opens in the launcher.".into()
+                    tr("Starling opens in the launcher.").into()
                 };
             }
             Some(Action::ToggleLauncherAnimations) => {
@@ -6410,9 +6505,9 @@ impl Launcher {
                 );
                 self.catalog.config.save(&self.home)?;
                 self.catalog.status = if self.catalog.config.disable_launcher_animations {
-                    "Launcher animations disabled (instant page & modal transitions)."
+                    tr("Launcher animations disabled (instant page & modal transitions).")
                 } else {
-                    "Launcher animations enabled."
+                    tr("Launcher animations enabled.")
                 }
                 .into();
             }
@@ -6424,9 +6519,9 @@ impl Launcher {
                 self.catalog.config.apply_experimental_to_game(&self.home);
                 self.modify_touch_settings(|t| t.disable_game_animations = next);
                 self.catalog.status = if next {
-                    "In-game animations disabled (static textures, instant FOV/menus, no view bobbing)."
+                    tr("In-game animations disabled (static textures, instant FOV/menus, no view bobbing).")
                 } else {
-                    "In-game animations enabled."
+                    tr("In-game animations enabled.")
                 }
                 .into();
             }
@@ -6435,7 +6530,7 @@ impl Launcher {
                 let (sender, receiver) = mpsc::channel();
                 self.diagnostic_export = Some(receiver);
                 self.catalog.status =
-                    "Preparing local diagnostic ZIP. No upload; review before sharing.".into();
+                    tr("Preparing local diagnostic ZIP. No upload; review before sharing.").into();
                 std::thread::spawn(move || {
                     let result = crate::ha_launcher::diagnostics::export(&home).map(|p| {
                         p.file_name()
@@ -6454,12 +6549,12 @@ impl Launcher {
                 }
                 self.catalog.config.save(&self.home)?;
                 self.catalog.status = if self.catalog.config.record_performance {
-                    "Recording starts on Play. Detailed timings add overhead. Return here to save the report."
-                } else { "Performance recording off." }.into();
+                    tr("Recording starts on Play. Detailed timings add overhead. Return here to save the report.")
+                } else { tr("Performance recording off.") }.into();
             }
             Some(Action::ExportPerformance) => {
                 self.catalog.status = match crate::ha_launcher::performance::export(&self.home) {
-                    Ok(()) => "Reports opened in Files. Copy or share a report from there.".into(),
+                    Ok(()) => tr("Reports opened in Files. Copy or share a report from there.").into(),
                     Err(e) => e,
                 };
             }
@@ -6470,7 +6565,7 @@ impl Launcher {
                 );
                 self.anim.trigger_theme_pulse();
                 self.catalog.config.save(&self.home)?;
-                self.catalog.status = format!("Applied '{}' theme.", preset.label());
+                self.catalog.status = trf("Applied '{name}' theme.", &[("name", tr(preset.label()))]);
             }
             Some(Action::SetThemeAppearance(appearance)) => {
                 self.catalog.config.theme.appearance = appearance;
@@ -6486,7 +6581,8 @@ impl Launcher {
                 );
                 self.anim.trigger_theme_pulse();
                 self.catalog.config.save(&self.home)?;
-                self.catalog.status = format!("Switched to {}.", appearance.label());
+                self.catalog.status =
+                    trf("Switched to {mode}.", &[("mode", tr(appearance.label()))]);
             }
             Some(Action::SetThemeBackgroundMode(mode)) => {
                 self.catalog.config.theme.background_mode = mode;
@@ -6495,7 +6591,10 @@ impl Launcher {
                 );
                 self.anim.trigger_theme_pulse();
                 self.catalog.config.save(&self.home)?;
-                self.catalog.status = format!("Background style set to {}.", mode.label());
+                self.catalog.status = trf(
+                    "Background style set to {mode}.",
+                    &[("mode", tr(mode.label()))],
+                );
             }
             Some(Action::SetGradientDirection(dir)) => {
                 self.catalog.config.theme.gradient_direction = dir;
@@ -6506,7 +6605,8 @@ impl Launcher {
                 );
                 self.anim.trigger_theme_pulse();
                 self.catalog.config.save(&self.home)?;
-                self.catalog.status = format!("Gradient direction set to {}.", dir.label());
+                self.catalog.status =
+                    trf("Gradient direction set to {dir}.", &[("dir", tr(dir.label()))]);
             }
             Some(Action::ToggleGradientThreeStops) => {
                 self.catalog.config.theme.use_three_stops =
@@ -6601,7 +6701,7 @@ impl Launcher {
                 );
                 self.anim.trigger_theme_pulse();
                 self.catalog.config.save(&self.home)?;
-                self.catalog.status = "Theme reset to Horizon default (Obsidian Violet).".into();
+                self.catalog.status = tr("Theme reset to Horizon default (Obsidian Violet).").into();
             }
             Some(Action::SkipIntro) => {
                 self.anim.intro_done = true;
@@ -6732,7 +6832,7 @@ impl Launcher {
                 }
             }
             Some(Action::FmOpenNewFolder) => {
-                self.catalog.fm_input_text = "New Folder".into();
+                self.catalog.fm_input_text = tr("New Folder").into();
                 self.catalog.fm_modal = Some(crate::ha_launcher::catalog::FmModal::NewFolder);
                 self.catalog.editing = Some("fm_new_folder");
                 crate::ha_launcher::platform::show(&self.catalog.fm_input_text);
@@ -6745,7 +6845,7 @@ impl Launcher {
                     if crate::ha_launcher::document_store::is_protected_root_folder(&entry.rel_path)
                     {
                         self.catalog.status =
-                            "Built-in profile root folders cannot be renamed.".into();
+                            tr("Built-in profile root folders cannot be renamed.").into();
                     } else {
                         self.catalog.fm_input_text = entry.name;
                         self.catalog.fm_modal =
@@ -6761,7 +6861,7 @@ impl Launcher {
                 if let Some(rel) = self.catalog.fm_selected.iter().next().cloned() {
                     if crate::ha_launcher::document_store::is_protected_root_folder(&rel) {
                         self.catalog.status =
-                            "Built-in profile root folders cannot be renamed.".into();
+                            tr("Built-in profile root folders cannot be renamed.").into();
                     } else {
                         let cur_name = rel.rsplit_once('/').map_or(rel.as_str(), |(_, n)| n);
                         self.catalog.fm_input_text = cur_name.to_owned();
@@ -6771,7 +6871,7 @@ impl Launcher {
                         crate::ha_launcher::platform::show(&self.catalog.fm_input_text);
                     }
                 } else {
-                    self.catalog.status = "Select a single file or folder to rename.".into();
+                    self.catalog.status = tr("Select a single file or folder to rename.").into();
                 }
             }
             Some(Action::FmSubmitRename) => {
@@ -6782,7 +6882,7 @@ impl Launcher {
                     if crate::ha_launcher::document_store::is_protected_root_folder(&entry.rel_path)
                     {
                         self.catalog.status =
-                            "Built-in profile root folders cannot be deleted.".into();
+                            tr("Built-in profile root folders cannot be deleted.").into();
                     } else {
                         self.catalog.fm_modal =
                             Some(crate::ha_launcher::catalog::FmModal::ConfirmDelete {
@@ -6793,7 +6893,7 @@ impl Launcher {
             }
             Some(Action::FmRequestDeleteSelected) => {
                 if self.catalog.fm_selected.is_empty() {
-                    self.catalog.status = "Select one or more items to delete.".into();
+                    self.catalog.status = tr("Select one or more items to delete.").into();
                 } else {
                     let paths: Vec<String> = self
                         .catalog
@@ -6806,7 +6906,7 @@ impl Launcher {
                         .collect();
                     if paths.is_empty() {
                         self.catalog.status =
-                            "Built-in profile root folders cannot be deleted.".into();
+                            tr("Built-in profile root folders cannot be deleted.").into();
                     } else {
                         self.catalog.fm_modal =
                             Some(crate::ha_launcher::catalog::FmModal::ConfirmDelete { paths });
@@ -6873,7 +6973,7 @@ impl Launcher {
                         Err(e) => self.catalog.status = e,
                     }
                 } else {
-                    self.catalog.status = "Select a file to export.".into();
+                    self.catalog.status = tr("Select a file to export.").into();
                 }
             }
             Some(Action::FmCloseModal) => {
@@ -6903,13 +7003,19 @@ impl Launcher {
             list.serialize(),
         )?;
         self.catalog.refresh(&self.home);
-        self.catalog.status = format!(
-            "Bundled {id} {}. Applies on Play; settings are in Options > Mods.",
-            if enabled {
-                "disabled"
-            } else {
-                "installed & enabled"
-            }
+        self.catalog.status = trf(
+            "Bundled {id} {state}. Applies on Play; settings are in Options > Mods.",
+            &[
+                ("id", id),
+                (
+                    "state",
+                    if enabled {
+                        tr("disabled")
+                    } else {
+                        tr("installed & enabled")
+                    },
+                ),
+            ],
         );
         Ok(())
     }
@@ -7054,12 +7160,14 @@ impl Launcher {
                     let _ = tc.settings.save_to(&game_home.join("horizon-touch.json"));
                 }
                 if closed || tc.editor.is_none() {
-                    self.catalog.status = format!(
-                        "Saved {} preset '{}' (controls/{}/{}.json).",
-                        tc.settings.control_style.label(),
-                        tc.settings.preset_name,
-                        tc.settings.control_style.storage_subdir(),
-                        tc.settings.preset_id
+                    self.catalog.status = trf(
+                        "Saved {style} preset '{preset}' (controls/{dir}/{id}.json).",
+                        &[
+                            ("style", tr(tc.settings.control_style.label())),
+                            ("preset", &tc.settings.preset_name),
+                            ("dir", tc.settings.control_style.storage_subdir()),
+                            ("id", &tc.settings.preset_id),
+                        ],
                     );
                     self.control_editor = None;
                 }
@@ -7163,6 +7271,14 @@ impl Launcher {
     }
 }
 
+fn localized_display_hz(hz: u16) -> String {
+    if hz == 0 {
+        tr("System default").into()
+    } else {
+        trf("{hz} Hz (request)", &[("hz", &hz.to_string())])
+    }
+}
+
 fn format_downloads(n: u64) -> String {
     if n >= 1_000_000 {
         format!("{:.1}M", n as f64 / 1_000_000.0)
@@ -7216,7 +7332,7 @@ fn wrap_text_lines(ui: &Ui, face: Face, size: f32, text: &str, max_w: f32) -> Ve
         }
     }
     if lines.is_empty() {
-        lines.push("No additional description available.".into());
+        lines.push(tr("No additional description available.").into());
     }
     lines
 }

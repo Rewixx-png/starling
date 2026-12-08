@@ -6,6 +6,7 @@ use super::{
 use crate::ha_launcher::catalog::RendererMode;
 use crate::ha_launcher::client::android_display::DisplayOption;
 use crate::ha_launcher::client::ui_theme::{Face, Ui, color::with_alpha};
+use crate::ha_launcher::i18n::{LauncherLanguage, tr, trf};
 
 pub(super) enum Kind {
     Display(DisplayOption),
@@ -17,6 +18,7 @@ pub(super) enum Kind {
     Profile,
     InputHost,
     UiScale,
+    Language,
     ControlProfile,
 }
 pub(super) struct Chooser {
@@ -48,11 +50,11 @@ impl Launcher {
             Kind::Display(option) => {
                 let current = option.value(&c.game_settings(&self.home));
                 (
-                    option.name(),
-                    "Saved for the selected game instance.",
+                    tr(option.name()),
+                    tr("Saved for the selected game instance."),
                     (0..=option.max())
                         .map(|value| (
-                            option.choice_name(value).into(),
+                            tr(option.choice_name(value)).into(),
                             String::new(),
                             Action::ChooseDisplay(option, value),
                             current == value,
@@ -61,16 +63,16 @@ impl Launcher {
                 )
             }
             Kind::CacheBudget => (
-                "Reusable RAM cache",
-                "Decoded sounds (80%) and empty mesh buffers (20%). Recreated at the same quality. Smaller budgets can increase CPU work. Not total RAM/VRAM. Applies on next Play.",
+                tr("Reusable RAM cache"),
+                tr("Decoded sounds (80%) and empty mesh buffers (20%). Recreated at the same quality. Smaller budgets can increase CPU work. Not total RAM/VRAM. Applies on next Play."),
                 [0, 16, 32, 64, 128, 256]
                     .into_iter()
                     .map(|mib| {
                         (
                             if mib == 0 {
-                                "Engine default (80 MiB)".into()
+                                tr("Engine default (80 MiB)").into()
                             } else {
-                                format!("{mib} MiB")
+                                trf("{mib} MiB", &[("mib", &mib.to_string())])
                             },
                             String::new(),
                             Action::ChooseCacheBudget(mib),
@@ -80,15 +82,15 @@ impl Launcher {
                     .collect(),
             ),
             Kind::WorkerLimit => (
-                "Chunk worker limit",
-                "Ceiling for generation and meshing workers, not all app threads. Lower values can reduce CPU contention but slow loading. Applies on next Play.",
+                tr("Chunk worker limit"),
+                tr("Ceiling for generation and meshing workers, not all app threads. Lower values can reduce CPU contention but slow loading. Applies on next Play."),
                 (0..=64u32)
                     .map(|limit| {
                         (
                             if limit == 0 {
-                                "No additional limit".into()
+                                tr("No additional limit").into()
                             } else {
-                                format!("{limit} worker(s)")
+                                trf("{count} worker(s)", &[("count", &limit.to_string())])
                             },
                             String::new(),
                             Action::ChooseWorkerLimit(limit),
@@ -98,16 +100,16 @@ impl Launcher {
                     .collect(),
             ),
             Kind::DisplayHz => (
-                "Display refresh rate",
-                "An Android display preference, not a game FPS cap. Unsupported rates may be ignored.",
+                tr("Display refresh rate"),
+                tr("An Android display preference, not a game FPS cap. Unsupported rates may be ignored."),
                 crate::ha_launcher::device_preferences::DISPLAY_RATES
                     .into_iter()
                     .map(|hz| {
                         (
                             if hz == 0 {
-                                "System default".into()
+                                tr("System default").into()
                             } else {
-                                format!("{hz} Hz")
+                                trf("{hz} Hz", &[("hz", &hz.to_string())])
                             },
                             String::new(),
                             Action::ChooseDisplayHz(hz),
@@ -124,11 +126,11 @@ impl Launcher {
                         (
                             format!("{percent}%"),
                             if percent == 100 {
-                                "Native resolution".into()
+                                tr("Native resolution").into()
                             } else if percent > 100 {
-                                "Higher 3D rendering resolution".into()
+                                tr("Higher 3D rendering resolution").into()
                             } else {
-                                "Lower 3D rendering resolution".into()
+                                tr("Lower 3D rendering resolution").into()
                             },
                             Action::ChooseRenderScale(crate::ha_launcher::display::RenderScale::new(percent)),
                             current == percent,
@@ -136,25 +138,25 @@ impl Launcher {
                     })
                     .collect();
                 choices.push((
-                    "Custom percentage...".into(),
-                    "Enter a value from 25 to 200".into(),
+                    tr("Custom percentage...").into(),
+                    tr("Enter a value from 25 to 200").into(),
                     Action::Field("render_scale"),
                     false,
                 ));
                 (
-                    "Client resolution",
-                    "Small screens retain a usable menu size.",
+                    tr("Client resolution"),
+                    tr("Small screens retain a usable menu size."),
                     choices,
                 )
             }
             Kind::InputHost => (
-                "Input mode",
-                "Mouse mode uses a physical keyboard. Touch mode keeps the Android keyboard.",
+                tr("Input mode"),
+                tr("Mouse mode uses a physical keyboard. Touch mode keeps the Android keyboard."),
                 crate::ha_launcher::catalog::InputHost::ALL
                     .into_iter()
                     .map(|mode| {
                         (
-                            mode.label().into(),
+                            tr(mode.label()).into(),
                             String::new(),
                             Action::ChooseInputHost(mode),
                             c.input_host == mode,
@@ -163,24 +165,24 @@ impl Launcher {
                     .collect(),
             ),
             Kind::Renderer => (
-                "Rendering mode",
-                "Uses the system GPU driver. Applies on the next game launch.",
+                tr("Rendering mode"),
+                tr("Uses the system GPU driver. Applies on the next game launch."),
                 vec![
                     (
-                        "OpenGL ES / experimental".into(),
-                        "For older GPUs. Requires ES 3.0+ and sufficient driver limits.".into(),
+                        tr("OpenGL ES / experimental").into(),
+                        tr("For older GPUs. Requires ES 3.0+ and sufficient driver limits.").into(),
                         Action::ChooseRenderer(RendererMode::OpenGl),
                         c.renderer == RendererMode::OpenGl,
                     ),
                     (
-                        "Vulkan / GPU batching".into(),
-                        "Optimized Vulkan pipeline with per-page draw batching and high-throughput chunk streaming.".into(),
+                        tr("Vulkan / GPU batching").into(),
+                        tr("Optimized Vulkan pipeline with per-page draw batching and high-throughput chunk streaming.").into(),
                         Action::ChooseRenderer(RendererMode::Vulkan),
                         c.renderer == RendererMode::Vulkan,
                     ),
                     (
-                        "Vulkan / compatibility".into(),
-                        "Standard Vulkan rendering path with direct per-section draws."
+                        tr("Vulkan / compatibility").into(),
+                        tr("Standard Vulkan rendering path with direct per-section draws.")
                             .into(),
                         Action::ChooseRenderer(RendererMode::VulkanCompatibility),
                         c.renderer == RendererMode::VulkanCompatibility,
@@ -216,11 +218,11 @@ impl Launcher {
                     .map(|id| {
                         (
                             // As the Play page counts them: Profile 1 is the game folder (0).
-                            format!("Profile {}", id + 1),
+                            trf("Profile {n}", &[("n", &(id + 1).to_string())]),
                             if id == 0 {
-                                "Default profile".into()
+                                tr("Default profile").into()
                             } else {
-                                "Separate saves, mods and packs".into()
+                                tr("Separate saves, mods and packs").into()
                             },
                             Action::ChooseProfile(id),
                             id == c.profile,
@@ -229,21 +231,21 @@ impl Launcher {
                     .collect();
                 if let Some(id) = next {
                     choices.push((
-                        "Create profile".into(),
-                        format!("Create Profile {}", id + 1),
+                        tr("Create profile").into(),
+                        trf("Create Profile {n}", &[("n", &(id + 1).to_string())]),
                         Action::ChooseProfile(id),
                         false,
                     ));
                 }
                 (
-                    "Choose profile",
-                    "Each profile keeps its own game settings and saves.",
+                    tr("Choose profile"),
+                    tr("Each profile keeps its own game settings and saves."),
                     choices,
                 )
             }
             Kind::UiScale => (
-                "Launcher UI scale",
-                "Adapts the launcher to your phone's DPI. Increase or decrease if touch controls and text feel too small or too large.",
+                tr("Launcher UI scale"),
+                tr("Adapts the launcher to your phone's DPI. Increase or decrease if touch controls and text feel too small or too large."),
                 [
                     (
                         0u32,
@@ -262,13 +264,28 @@ impl Launcher {
                 .into_iter()
                 .map(|(pct, title, desc)| {
                     (
-                        title.into(),
-                        desc.into(),
+                        tr(title).into(),
+                        tr(desc).into(),
                         Action::ChooseUiScale(pct),
                         c.ui_scale_percent == pct,
                     )
                 })
                 .collect(),
+            ),
+            Kind::Language => (
+                tr("Language"),
+                tr("Changes the launcher interface and syncs the active profile's game language."),
+                LauncherLanguage::ALL
+                    .into_iter()
+                    .map(|language| {
+                        (
+                            language.native_name().into(),
+                            language.description().into(),
+                            Action::ChooseLanguage(language),
+                            c.language == language,
+                        )
+                    })
+                    .collect(),
             ),
             Kind::ControlProfile => {
                 let game_home = c.game_home(&self.home);
@@ -284,7 +301,9 @@ impl Launcher {
                         let active = touch.preset_id.eq_ignore_ascii_case(&meta.id);
                         let mut title = meta.name.clone();
                         if meta.is_default {
-                            title.push_str("  [Protected Default]");
+                            title.push_str("  [");
+                            title.push_str(tr("Protected"));
+                            title.push(']');
                         }
                         let sub = format!(
                             "{}  •  controls/{}/{}.json",
@@ -297,17 +316,19 @@ impl Launcher {
                     .collect();
                 (
                     match style {
-                        crate::ha_launcher::client::touch::ControlStyle::Mcpe => "MCPE Control Presets",
+                        crate::ha_launcher::client::touch::ControlStyle::Mcpe => {
+                            tr("MCPE Control Presets")
+                        }
                         crate::ha_launcher::client::touch::ControlStyle::GoyControl => {
-                            "GoyControl Control Presets"
+                            tr("GoyControl Control Presets")
                         }
                     },
                     match style {
                         crate::ha_launcher::client::touch::ControlStyle::Mcpe => {
-                            "Independent MCPE presets stored in controls/mcpe/. Default is protected."
+                            tr("Independent MCPE presets stored in controls/mcpe/. Default is protected.")
                         }
                         crate::ha_launcher::client::touch::ControlStyle::GoyControl => {
-                            "Independent GoyControl presets stored in controls/goycontrol/. Default is protected."
+                            tr("Independent GoyControl presets stored in controls/goycontrol/. Default is protected.")
                         }
                     },
                     choices,
@@ -327,17 +348,17 @@ impl Launcher {
 impl Chooser {
     pub(super) fn confirm_delete(name: String) -> Self {
         Self {
-            title: "Remove add-on?",
-            help: "Deletes only the selected file from this profile. This cannot be undone.",
+            title: tr("Remove add-on?"),
+            help: tr("Deletes only the selected file from this profile. This cannot be undone."),
             device: Some(name),
             choices: vec![
                 (
-                    "Remove".into(),
+                    tr("Remove").into(),
                     String::new(),
                     Action::ConfirmDeleteLocal,
                     false,
                 ),
-                ("Cancel".into(), String::new(), Action::Dismiss, true),
+                (tr("Cancel").into(), String::new(), Action::Dismiss, true),
             ],
             deletes: Vec::new(),
             scroll: 0.0,
@@ -346,20 +367,21 @@ impl Chooser {
     /// Starling: deleting profile `id` (its folder: worlds, mods, packs, settings) asks first;
     /// Cancel goes back to the profiles.
     pub(super) fn confirm_delete_profile(id: u32) -> Self {
+        let num = (id + 1).to_string();
         Self {
-            title: "Delete profile?",
-            help: "Deletes its worlds, mods, packs and settings. This cannot be undone.",
-            device: Some(format!("Profile {}", id + 1)),
+            title: tr("Delete profile?"),
+            help: tr("Deletes its worlds, mods, packs and settings. This cannot be undone."),
+            device: Some(trf("Profile {n}", &[("n", &num)])),
             choices: vec![
                 (
-                    "Delete".into(),
-                    format!("Delete Profile {} for good", id + 1),
+                    tr("Delete").into(),
+                    trf("Delete Profile {n} for good", &[("n", &num)]),
                     Action::ConfirmDeleteProfile(id),
                     false,
                 ),
                 (
-                    "Cancel".into(),
-                    "Back to the profiles".into(),
+                    tr("Cancel").into(),
+                    tr("Back to the profiles").into(),
                     Action::Profile,
                     true,
                 ),
@@ -494,7 +516,7 @@ impl Chooser {
                 let r = [w - 48.0 - 96.0, y + 17.0, 96.0, 40.0];
                 ui.rounded(r[0], r[1], r[2], r[3], 10.0, with_alpha(theme.danger, 0.16));
                 ui.border(r[0], r[1], r[2], r[3], 10.0, theme.danger);
-                ui.centered_fit(Face::Medium, 14.0, r, theme.danger, "Delete");
+                ui.centered_fit(Face::Medium, 14.0, r, theme.danger, tr("Delete"));
                 if let Some(c) = ui.clip_rect(r) {
                     targets.push((c, delete));
                 }
@@ -505,7 +527,7 @@ impl Chooser {
             ui,
             targets,
             [32.0, h - 74.0, 160.0, 44.0],
-            "Cancel",
+            tr("Cancel"),
             Action::Dismiss,
             false,
             10.0,

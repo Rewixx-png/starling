@@ -2,6 +2,7 @@
 use super::pages::{Action, button};
 use crate::ha_launcher::account::{self, Account, Accounts, Secrets, SignIn, SignInState};
 use crate::ha_launcher::client::ui_theme::{Face, Icon, Ui, color};
+use crate::ha_launcher::i18n::{tr, trf};
 use crate::ha_launcher::skin_head::AvatarHead as _;
 
 fn login_surface() -> u32 {
@@ -93,13 +94,16 @@ impl Login {
 
     pub fn status(&self, offline_name: &str) -> String {
         match (&self.profile, self.signed_in) {
-            (Some(name), true) => {
-                format!("Already signed in as {name} · {}", self.provider_name())
+            (Some(name), true) => trf(
+                "Already signed in as {name} · {provider}",
+                &[("name", name), ("provider", self.provider_name())],
+            ),
+            (Some(name), false) => trf("Sign-in required for {name}", &[("name", name)]),
+            _ if self.pending() => tr("Signing in...").into(),
+            _ if !offline_name.trim().is_empty() => {
+                trf("Offline: {name}", &[("name", offline_name)])
             }
-            (Some(name), false) => format!("Sign-in required for {name}"),
-            _ if self.pending() => "Signing in...".into(),
-            _ if !offline_name.trim().is_empty() => format!("Offline: {offline_name}"),
-            _ => "Offline / Sign in".into(),
+            _ => tr("Offline / Sign in").into(),
         }
     }
 
@@ -142,7 +146,7 @@ impl Login {
                 }))
         {
             self.message =
-                "Register our Microsoft public client application first, then enter its client ID."
+                tr("Register our Microsoft public client application first, then enter its client ID.")
                     .into();
             return;
         }
@@ -158,7 +162,7 @@ impl Login {
             self.state = Some(task.state());
             if let Some(SignInState::Done(result)) = &self.state {
                 self.message = match result {
-                    Ok(a) => format!("Signed in as {}", a.name),
+                    Ok(a) => trf("Signed in as {name}", &[("name", &a.name)]),
                     Err(e) => e.clone(),
                 };
                 self.task = None;
@@ -225,7 +229,7 @@ impl Login {
                 .remove_when_idle(account::store(), &a.key())
                 .and_then(|_| accounts.save())
             {
-                Ok(()) => "Signed out. Offline play is available.".into(),
+                Ok(()) => tr("Signed out. Offline play is available.").into(),
                 Err(e) => e,
             };
         }
@@ -234,9 +238,9 @@ impl Login {
     pub fn copy_code(&mut self) {
         if let Some(SignInState::Code(code)) = &self.state {
             self.message = if crate::ha_launcher::platform::copy_login_code(&code.user_code) {
-                "Code copied. Paste it on the Microsoft page.".into()
+                tr("Code copied. Paste it on the Microsoft page.").into()
             } else {
-                "Could not copy the code. Try again.".into()
+                tr("Could not copy the code. Try again.").into()
             };
         }
     }
@@ -296,7 +300,7 @@ impl Login {
         let fitted = ui.fit_text(Face::SemiBold, 14.0, name, (w - avatar - 56.0).max(60.0));
         ui.text(Face::SemiBold, 14.0, tx, y + 7.0, login_text(), &fitted);
         let detail = if current {
-            format!("{detail} · Current")
+            trf("{detail} · Current", &[("detail", detail)])
         } else {
             detail.to_owned()
         };
@@ -367,39 +371,42 @@ impl Login {
         ui.border(x, y, w, h, 26.0, login_border());
 
         let (title, subtitle): (&str, String) = if self.providers {
-            ("Accounts", "Choose how you want to play".into())
+            (tr("Accounts"), tr("Choose how you want to play").into())
         } else if self.choosing {
             let line = if let Some(name) = &self.profile {
                 if self.signed_in {
-                    format!("Signed in as {name} with {}", self.provider_name())
+                    trf(
+                        "Signed in as {name} with {provider}",
+                        &[("name", name), ("provider", self.provider_name())],
+                    )
                 } else {
-                    format!("Sign in required for {name}")
+                    trf("Sign in required for {name}", &[("name", name)])
                 }
             } else {
-                "Choose an account or play offline".into()
+                tr("Choose an account or play offline").into()
             };
-            ("Your accounts", line)
+            (tr("Your accounts"), line)
         } else if self.ely {
             (
-                "Ely.by account",
-                "Credentials go only to authserver.ely.by".into(),
+                tr("Ely.by account"),
+                tr("Credentials go only to authserver.ely.by").into(),
             )
         } else if self.offline {
             (
-                "Offline profile",
-                "A local name for single-player and LAN".into(),
+                tr("Offline profile"),
+                tr("A local name for single-player and LAN").into(),
             )
         } else {
             let line = if let Some(name) = &self.profile {
                 if self.signed_in {
-                    format!("Already signed in as {name}")
+                    trf("Already signed in as {name}", &[("name", name)])
                 } else {
-                    format!("Sign in to use {name}")
+                    trf("Sign in to use {name}", &[("name", name)])
                 }
             } else {
-                "Xbox and Minecraft profile".into()
+                tr("Xbox and Minecraft profile").into()
             };
-            ("Microsoft account", line)
+            (tr("Microsoft account"), line)
         };
         if !self.providers {
             let back = [x + 16.0, y + 16.0, 38.0, 38.0];
@@ -467,21 +474,21 @@ impl Login {
             let ch = ((content_h - 54.0 - gap) * 0.5).clamp(84.0, 96.0);
             for (i, (label, note, action, mark)) in [
                 (
-                    "Microsoft",
-                    "Xbox and Minecraft",
+                    tr("Microsoft"),
+                    tr("Xbox and Minecraft"),
                     Action::MicrosoftAccount,
                     "M",
                 ),
-                ("Ely.by", "Alternative auth", Action::ElySignIn, "E"),
+                ("Ely.by", tr("Alternative auth"), Action::ElySignIn, "E"),
                 (
-                    "Offline",
-                    "Play without signing in",
+                    tr("Offline"),
+                    tr("Play without signing in"),
                     Action::OfflineAccount,
                     "O",
                 ),
                 (
-                    "Saved accounts",
-                    "Switch account",
+                    tr("Saved accounts"),
+                    tr("Switch account"),
                     Action::SavedAccounts,
                     "S",
                 ),
@@ -525,7 +532,7 @@ impl Login {
                 ui,
                 targets,
                 [x + 20.0, footer_y, w - 40.0, 42.0],
-                "Close",
+                tr("Close"),
                 Action::CloseLogin,
                 false,
             );
@@ -536,7 +543,7 @@ impl Login {
             let row_h = ((footer_y - content_y - 26.0) / 4.0).clamp(36.0, 56.0);
             let offline_current = self.profile.is_none();
             let offline_label = if offline_name.trim().is_empty() {
-                "Offline player"
+                tr("Offline player")
             } else {
                 offline_name
             };
@@ -545,7 +552,7 @@ impl Login {
                 targets,
                 [x + 20.0, content_y, w - 40.0, row_h],
                 offline_label,
-                "Offline profile",
+                tr("Offline profile"),
                 offline_current,
                 Action::SelectOffline,
             );
@@ -598,7 +605,7 @@ impl Login {
                 ui,
                 targets,
                 [after, footer_y, add_w, 38.0],
-                "Add account",
+                tr("Add account"),
                 Action::AddAccount,
                 false,
             );
@@ -606,7 +613,7 @@ impl Login {
                 ui,
                 targets,
                 [after + add_w + 8.0, footer_y, rest - add_w - 8.0, 38.0],
-                "Done",
+                tr("Done"),
                 Action::CloseLogin,
                 true,
             );
@@ -617,24 +624,24 @@ impl Login {
             for (i, (name, label, value, secret, placeholder)) in [
                 (
                     "ely_username",
-                    "Username or email",
+                    tr("Username or email"),
                     self.username.as_str(),
                     false,
-                    "Username or email",
+                    tr("Username or email"),
                 ),
                 (
                     "ely_password",
-                    "Password",
+                    tr("Password"),
                     self.password.as_str(),
                     true,
-                    "Password",
+                    tr("Password"),
                 ),
                 (
                     "ely_otp",
-                    "Two-factor code",
+                    tr("Two-factor code"),
                     self.otp.as_str(),
                     true,
-                    "Optional",
+                    tr("Optional"),
                 ),
             ]
             .into_iter()
@@ -664,7 +671,7 @@ impl Login {
                     ui,
                     targets,
                     [x + 20.0, footer_y, w - 40.0, 42.0],
-                    "Done editing",
+                    tr("Done editing"),
                     Action::FinishNameEdit,
                     true,
                 );
@@ -687,9 +694,9 @@ impl Login {
                 targets,
                 [x + 20.0, footer_y, w - 40.0, 42.0],
                 if self.pending() {
-                    "Signing in..."
+                    tr("Signing in...")
                 } else {
-                    "Sign in to Ely.by"
+                    tr("Sign in to Ely.by")
                 },
                 Action::SubmitEly,
                 true,
@@ -698,7 +705,7 @@ impl Login {
                 ui,
                 targets,
                 [x + 20.0, footer_y - 48.0, w - 40.0, 36.0],
-                "Back to accounts",
+                tr("Back to accounts"),
                 Action::Account,
                 false,
             );
@@ -712,13 +719,16 @@ impl Login {
                 content_y,
                 w - 40.0,
                 58.0,
-                "Player name",
+                tr("Player name"),
                 offline_name,
-                "Enter a name",
+                tr("Enter a name"),
                 focused,
             );
             targets.push(([x + 20.0, content_y, w - 40.0, 58.0], Action::Field("name")));
-            let count = format!("{}/16 characters", offline_name.chars().count());
+            let count = trf(
+                "{count}/16 characters",
+                &[("count", &offline_name.chars().count().to_string())],
+            );
             ui.text(
                 Face::Regular,
                 11.5,
@@ -731,7 +741,7 @@ impl Login {
                 x + 20.0,
                 content_y + 88.0,
                 w - 40.0,
-                "This name is local; it is not an online identity.",
+                tr("This name is local; it is not an online identity."),
                 login_muted(),
             );
             if focused {
@@ -739,7 +749,7 @@ impl Login {
                     ui,
                     targets,
                     [x + 20.0, footer_y, w - 40.0, 42.0],
-                    "Done editing",
+                    tr("Done editing"),
                     Action::FinishNameEdit,
                     true,
                 );
@@ -749,7 +759,7 @@ impl Login {
                 ui,
                 targets,
                 [x + 20.0, footer_y, w - 40.0, 42.0],
-                "Use offline account",
+                tr("Use offline account"),
                 Action::SelectOffline,
                 true,
             );
@@ -757,7 +767,7 @@ impl Login {
                 ui,
                 targets,
                 [x + 20.0, footer_y - 48.0, w - 40.0, 36.0],
-                "Back to accounts",
+                tr("Back to accounts"),
                 Action::Account,
                 false,
             );
@@ -802,9 +812,9 @@ impl Login {
             card[1] + 60.0,
             login_muted(),
             if self.signed_in {
-                "Microsoft · Connected"
+                tr("Microsoft · Connected")
             } else {
-                "Microsoft · Not connected"
+                tr("Microsoft · Not connected")
             },
         );
 
@@ -826,7 +836,7 @@ impl Login {
                 x + 34.0,
                 row_y + 12.0,
                 login_muted(),
-                "SIGN-IN CODE",
+                tr("SIGN-IN CODE"),
             );
             ui.text(
                 Face::SemiBold,
@@ -842,7 +852,7 @@ impl Login {
                 ui,
                 targets,
                 [x + 20.0, row_y, half, 38.0],
-                "Copy code",
+                tr("Copy code"),
                 Action::CopyLoginCode,
                 false,
             );
@@ -850,21 +860,21 @@ impl Login {
                 ui,
                 targets,
                 [x + 32.0 + half, row_y, half, 38.0],
-                "Open browser",
+                tr("Open browser"),
                 Action::LoginLink,
                 false,
             );
             row_y += 46.0;
         } else {
             let text = if self.signed_in {
-                "Your account is saved on this device. Sessions renew automatically."
+                tr("Your account is saved on this device. Sessions renew automatically.")
             } else {
-                "You sign in inside Microsoft's browser; this app never sees your password."
+                tr("You sign in inside Microsoft's browser; this app never sees your password.")
             };
             row_y = paragraph(ui, x + 20.0, row_y, w - 40.0, text, login_muted(), 2) + 8.0;
         }
         let message = if matches!(&self.state, Some(SignInState::Starting)) {
-            "Requesting a sign-in code..."
+            tr("Requesting a sign-in code...")
         } else {
             self.message.as_str()
         };
@@ -876,19 +886,19 @@ impl Login {
                 ui,
                 targets,
                 [x + 20.0, row_y, w - 40.0, 30.0],
-                "Request Minecraft API approval",
+                tr("Request Minecraft API approval"),
                 Action::ReviewApp,
                 false,
             );
         }
         let (label, action) = if matches!(&self.state, Some(SignInState::Code(_))) {
-            ("Copy code and open browser", Action::LoginLink)
+            (tr("Copy code and open browser"), Action::LoginLink)
         } else if self.pending() {
-            ("Restart browser sign-in", Action::SignIn)
+            (tr("Restart browser sign-in"), Action::SignIn)
         } else if self.signed_in {
-            ("Switch Microsoft account", Action::SignIn)
+            (tr("Switch Microsoft account"), Action::SignIn)
         } else {
-            ("Sign in with browser", Action::SignIn)
+            (tr("Sign in with browser"), Action::SignIn)
         };
         button(
             ui,
@@ -903,16 +913,16 @@ impl Login {
             ui,
             targets,
             [x + 20.0, footer_y - 48.0, half, 38.0],
-            "Device code",
+            tr("Device code"),
             Action::DeviceSignIn,
             false,
         );
         let (second_label, second_action) = if self.pending() {
-            ("Cancel", Action::CancelLogin)
+            (tr("Cancel"), Action::CancelLogin)
         } else if self.profile.is_some() {
-            ("Sign out", Action::SignOut)
+            (tr("Sign out"), Action::SignOut)
         } else {
-            ("Back", Action::Account)
+            (tr("Back"), Action::Account)
         };
         button(
             ui,
@@ -934,11 +944,15 @@ impl Drop for Login {
 }
 
 fn paragraph(ui: &mut Ui, x: f32, y: f32, w: f32, text: &str, tone: u32, max_lines: usize) -> f32 {
-    let limit = (w / 6.8).max(16.0) as usize;
     let mut line = String::new();
     let mut row = 0usize;
     for word in text.split_whitespace() {
-        if !line.is_empty() && line.len() + word.len() + 1 > limit {
+        let candidate = if line.is_empty() {
+            word.to_owned()
+        } else {
+            format!("{line} {word}")
+        };
+        if !line.is_empty() && ui.measure(Face::Regular, 12.5, &candidate) > w {
             ui.text(Face::Regular, 12.5, x, y + row as f32 * 18.0, tone, &line);
             row += 1;
             line.clear();

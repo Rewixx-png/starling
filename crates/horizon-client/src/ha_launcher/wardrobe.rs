@@ -10,6 +10,7 @@ use crate::ha_launcher::client::{
 };
 use crate::ha_launcher::{
     account::{Accounts, Provider},
+    i18n::{tr, trf},
     skins::{
         self, Model, cloud,
         library::{Kind, Library},
@@ -231,7 +232,7 @@ impl Wardrobe {
                     }
                     self.cache = cache;
                     self.note =
-                        "Cloud profile synchronized. Local overrides are kept separate.".into();
+                        tr("Cloud profile synchronized. Local overrides are kept separate.").into();
                     self.preview();
                 }
                 Err(error) => self.note = error,
@@ -256,7 +257,7 @@ impl Wardrobe {
                 .library
                 .select(&self.root, &self.key, &entry.id, entry.kind)
             {
-                Ok(()) => "Applied locally. The account's cloud profile is unchanged.".into(),
+                Ok(()) => tr("Applied locally. The account's cloud profile is unchanged.").into(),
                 Err(error) => error,
             };
             self.selection_changed_at = Some(std::time::Instant::now());
@@ -269,7 +270,7 @@ impl Wardrobe {
         }
         self.note =
             match crate::ha_launcher::documents::begin_appearance(self.root.clone(), self.kind()) {
-                Ok(()) => "Choose a PNG image in Android Files.".into(),
+                Ok(()) => tr("Choose a PNG image in Android Files.").into(),
                 Err(error) => error,
             };
     }
@@ -285,9 +286,9 @@ impl Wardrobe {
             selection.skin = None;
         }
         self.note = if self.provider.is_some() {
-            "Using the account's cloud appearance. No cloud changes were made."
+            tr("Using the account's cloud appearance. No cloud changes were made.")
         } else {
-            "Local override cleared. Using the default appearance."
+            tr("Local override cleared. Using the default appearance.")
         }
         .into();
         self.save();
@@ -317,12 +318,12 @@ impl Wardrobe {
             return;
         }
         let Some(provider) = self.provider else {
-            self.note = "Offline appearance is local to this installation.".into();
+            self.note = tr("Offline appearance is local to this installation.").into();
             return;
         };
         if provider == Provider::Ely && action.is_some() {
             self.note =
-                "Ely.by cloud skins are managed at ely.by. Custom capes can be applied locally."
+                tr("Ely.by cloud skins are managed at ely.by. Custom capes can be applied locally.")
                     .into();
             if let Err(error) = crate::ha_launcher::platform::open_login_url("https://ely.by/skins")
             {
@@ -346,7 +347,7 @@ impl Wardrobe {
             _ => None,
         };
         if matches!(action, Some(CloudAction::Upload)) && selection.skin.is_none() {
-            self.note = "Select a local skin before uploading to your Microsoft profile.".into();
+            self.note = tr("Select a local skin before uploading to your Microsoft profile.").into();
             return;
         }
         if matches!(action, Some(CloudAction::Cape(_))) && cape.is_none() {
@@ -354,19 +355,22 @@ impl Wardrobe {
         }
         let (sender, receiver) = mpsc::channel();
         self.worker = Some(receiver);
-        self.note = "Contacting account service...".into();
+        self.note = tr("Contacting account service...").into();
         std::thread::spawn(move || {
             let result = (|| {
                 let (account, secrets) = Login::session(&id)?
-                    .ok_or("Sign in before synchronizing your cloud appearance.")?;
+                    .ok_or_else(|| tr("Sign in before synchronizing your cloud appearance.").to_owned())?;
                 if account.key() != key {
-                    return Err("The selected account changed. Open the gallery again.".into());
+                    return Err(tr("The selected account changed. Open the gallery again.").into());
                 }
                 match action {
                     Some(CloudAction::Upload) => {
                         let path = Library::image(
                             &root,
-                            selection.skin.as_deref().ok_or("Select a skin first.")?,
+                            selection
+                                .skin
+                                .as_deref()
+                                .ok_or_else(|| tr("Select a skin first.").to_owned())?,
                         )?;
                         cloud::upload_skin(
                             &account,
@@ -604,15 +608,15 @@ impl Wardrobe {
             x,
             top,
             theme.text_primary,
-            "Skins & Capes Studio",
+            tr("Skins & Capes Studio"),
         );
         let subtitle = ui.fit_text(
             Face::Regular,
             11.5,
             if self.capes {
-                "Preview 3D capes, manage local cape overrides, or activate cloud account capes."
+                tr("Preview 3D capes, manage local cape overrides, or activate cloud account capes.")
             } else {
-                "Inspect your 3D character model, switch arm styles, and manage local or cloud skins."
+                tr("Inspect your 3D character model, switch arm styles, and manage local or cloud skins.")
             },
             w,
         );
@@ -648,8 +652,16 @@ impl Wardrobe {
         ui.border(x, tabs_y, w, 38.0, 12.0, theme.border);
         let tw = (w - 8.0) * 0.5;
         for (i, (lbl, is_cape, active)) in [
-            (format!("Skins ({skin_count})"), false, !self.capes),
-            (format!("Capes ({cape_count})"), true, self.capes),
+            (
+                trf("Skins ({count})", &[("count", &skin_count.to_string())]),
+                false,
+                !self.capes,
+            ),
+            (
+                trf("Capes ({count})", &[("count", &cape_count.to_string())]),
+                true,
+                self.capes,
+            ),
         ]
         .into_iter()
         .enumerate()
@@ -712,14 +724,14 @@ impl Wardrobe {
         // Top-left status badge inside studio card
         let badge_txt = if self.capes {
             if selection.hide_cape {
-                "Cape Hidden"
+                tr("Cape Hidden")
             } else {
-                "3D Cape View"
+                tr("3D Cape View")
             }
         } else if model == Model::Slim {
-            "Slim (3px Arms)"
+            tr("Slim (3px Arms)")
         } else {
-            "Classic (4px Arms)"
+            tr("Classic (4px Arms)")
         };
         let badge_w = (ui.measure(Face::SemiBold, 9.5, badge_txt) + 16.0).min(preview_w * 0.55);
         ui.rounded(
@@ -787,9 +799,9 @@ impl Wardrobe {
                 ],
                 theme.text_muted,
                 if self.default_worker.is_some() {
-                    "Loading default skin..."
+                    tr("Loading default skin...")
                 } else {
-                    "Default skin unavailable offline"
+                    tr("Default skin unavailable offline")
                 },
             );
         }
@@ -835,9 +847,9 @@ impl Wardrobe {
                 targets,
                 [px, primary_toggle_y, preview_w, 34.0],
                 if selection.hide_cape {
-                    "Cape Visibility: Hidden (Tap to Show)"
+                    tr("Cape Visibility: Hidden (Tap to Show)")
                 } else {
-                    "Cape Visibility: Shown (Tap to Hide)"
+                    tr("Cape Visibility: Shown (Tap to Hide)")
                 },
                 Action::WardrobeHideCape,
                 !selection.hide_cape,
@@ -848,9 +860,9 @@ impl Wardrobe {
                 targets,
                 [px, primary_toggle_y, preview_w, 34.0],
                 if model == Model::Slim {
-                    "Arm Model: Alex / Slim (3px)"
+                    tr("Arm Model: Alex / Slim (3px)")
                 } else {
-                    "Arm Model: Steve / Classic (4px)"
+                    tr("Arm Model: Steve / Classic (4px)")
                 },
                 Action::WardrobeModel,
                 false,
@@ -872,22 +884,22 @@ impl Wardrobe {
                 .entries
                 .iter()
                 .find(|e| e.id == id && e.kind == self.kind())
-                .map(|e| format!("Active Local: {}", e.title))
-                .unwrap_or_else(|| "Active Local Override".into())
+                .map(|e| trf("Active Local: {title}", &[("title", &e.title)]))
+                .unwrap_or_else(|| tr("Active Local Override").into())
         } else if self.capes {
             if selection.hide_cape {
-                "Cape Hidden Locally".into()
+                tr("Cape Hidden Locally").into()
             } else if let Some(c) = self.cache.snapshot.capes.iter().find(|c| c.active) {
-                format!("Active Cloud Cape: {}", c.title)
+                trf("Active Cloud Cape: {title}", &[("title", &c.title)])
             } else if self.provider.is_some() {
-                "Account Cloud Cape".into()
+                tr("Account Cloud Cape").into()
             } else {
-                "No Cape Equipped".into()
+                tr("No Cape Equipped").into()
             }
         } else if self.provider.is_some() {
-            format!("Cloud Profile ({})", self.name)
+            trf("Cloud Profile ({name})", &[("name", &self.name)])
         } else {
-            "Default Appearance (Steve / Classic)".into()
+            tr("Default Appearance (Steve / Classic)").into()
         };
 
         let detail_h = 46.0;
@@ -905,13 +917,13 @@ impl Wardrobe {
             &fitted_active,
         );
         let detail_sub = if self.worker.is_some() {
-            "Synchronizing with account service..."
+            tr("Synchronizing with account service...")
         } else if crate::ha_launcher::documents::busy() {
-            "Waiting for Android file picker..."
+            tr("Waiting for Android file picker...")
         } else if self.capes {
-            "Import a 64×32 PNG cape or select below"
+            tr("Import a 64×32 PNG cape or select below")
         } else {
-            "Import a 64×64 PNG skin or select below"
+            tr("Import a 64×64 PNG skin or select below")
         };
         let fitted_sub = ui.fit_text(Face::Regular, 9.5, detail_sub, info_w);
         ui.text(
@@ -931,9 +943,9 @@ impl Wardrobe {
             targets,
             [lx + lw - import_w - 8.0, listtop + 7.0, import_w, 32.0],
             if self.capes {
-                "+ Import Cape PNG"
+                tr("+ Import Cape PNG")
             } else {
-                "+ Import Skin PNG"
+                tr("+ Import Skin PNG")
             },
             Action::WardrobeImport,
             true,
@@ -1026,7 +1038,7 @@ impl Wardrobe {
                 badge,
             );
 
-            let pill_txt = if is_selected { "Active" } else { "Apply" };
+            let pill_txt = if is_selected { tr("Active") } else { tr("Apply") };
             let pill_w = 64.0;
             let pr = [r[0] + lw - pill_w - 10.0, r[1] + 8.0, pill_w, 26.0];
             ui.rounded(
@@ -1069,9 +1081,9 @@ impl Wardrobe {
                         row,
                         &cape.title,
                         if is_active {
-                            "Cloud Cape · Equipped on profile"
+                            tr("Cloud Cape · Equipped on profile")
                         } else {
-                            "Cloud Cape · Tap to activate"
+                            tr("Cloud Cape · Tap to activate")
                         },
                         is_active,
                         Action::WardrobeActivateCape(index),
@@ -1098,11 +1110,11 @@ impl Wardrobe {
                     row,
                     &entry.title,
                     if is_sel {
-                        "Local Gallery · Currently applied"
+                        tr("Local Gallery · Currently applied")
                     } else if self.capes {
-                        "Local Cape PNG · Tap to equip"
+                        tr("Local Cape PNG · Tap to equip")
                     } else {
-                        "Local Skin PNG · Tap to equip"
+                        tr("Local Skin PNG · Tap to equip")
                     },
                     is_sel,
                     Action::WardrobeSelect(index),
@@ -1123,18 +1135,18 @@ impl Wardrobe {
                     row + 10.0,
                     theme.text_primary,
                     if self.capes {
-                        "No custom capes in your gallery yet"
+                        tr("No custom capes in your gallery yet")
                     } else {
-                        "No custom skins in your gallery yet"
+                        tr("No custom skins in your gallery yet")
                     },
                 );
                 let empty_sub = ui.fit_text(
                     Face::Regular,
                     10.0,
                     if self.capes {
-                        "Tap '+ Import Cape PNG' above to add a 64×32 cape texture from your device."
+                        tr("Tap '+ Import Cape PNG' above to add a 64×32 cape texture from your device.")
                     } else {
-                        "Tap '+ Import Skin PNG' above to add a 64×64 skin texture from your device."
+                        tr("Tap '+ Import Skin PNG' above to add a 64×64 skin texture from your device.")
                     },
                     lw - 28.0,
                 );
@@ -1158,9 +1170,9 @@ impl Wardrobe {
                     targets,
                     [lx, row, lw, 34.0],
                     if self.capes {
-                        "Clear Local Cape Override"
+                        tr("Clear Local Cape Override")
                     } else {
-                        "Reset to Default Appearance Locally"
+                        tr("Reset to Default Appearance Locally")
                     },
                     Action::WardrobeUseCloud,
                     false,
@@ -1174,7 +1186,7 @@ impl Wardrobe {
                     ui,
                     targets,
                     [lx, row, half_w, 34.0],
-                    "Use Cloud Appearance",
+                    tr("Use Cloud Appearance"),
                     Action::WardrobeUseCloud,
                     false,
                 );
@@ -1183,9 +1195,9 @@ impl Wardrobe {
                     targets,
                     [lx + half_w + 8.0, row, half_w, 34.0],
                     if self.worker.is_some() {
-                        "Syncing Cloud..."
+                        tr("Syncing Cloud...")
                     } else {
-                        "Refresh Cloud Profile"
+                        tr("Refresh Cloud Profile")
                     },
                     Action::WardrobeCloud,
                     false,
@@ -1199,9 +1211,9 @@ impl Wardrobe {
                         targets,
                         [lx, row, lw, 34.0],
                         if self.provider == Some(Provider::Microsoft) {
-                            "Upload Selected Skin to Microsoft Profile"
+                            tr("Upload Selected Skin to Microsoft Profile")
                         } else {
-                            "Manage Ely.by Cloud Skin on Website"
+                            tr("Manage Ely.by Cloud Skin on Website")
                         },
                         Action::WardrobeUpload,
                         false,

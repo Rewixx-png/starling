@@ -1,5 +1,6 @@
 //! Mobile launcher state. Browser operations reuse the desktop backend unchanged.
 use crate::ha_launcher::browser::{self, Kind, Project, Query, Source, installed::Installed};
+use crate::ha_launcher::i18n::{self, LauncherLanguage, tr, trf};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
@@ -70,9 +71,9 @@ pub enum RendererMode {
 impl RendererMode {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Vulkan => "Vulkan / GPU batching",
-            Self::OpenGl => "OpenGL ES / experimental",
-            Self::VulkanCompatibility => "Vulkan / compatibility",
+            Self::Vulkan => tr("Vulkan / GPU batching"),
+            Self::OpenGl => tr("OpenGL ES / experimental"),
+            Self::VulkanCompatibility => tr("Vulkan / compatibility"),
         }
     }
 }
@@ -135,6 +136,8 @@ pub struct Config {
     pub preset_edit_mode: String,
     #[serde(default)]
     pub theme: crate::ha_launcher::client::ui_theme::LauncherThemeConfig,
+    #[serde(default)]
+    pub language: LauncherLanguage,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -179,11 +182,11 @@ impl Orientation {
     ];
     pub fn label(self) -> &'static str {
         match self {
-            Self::Landscape => "Landscape (sensor)",
-            Self::Portrait => "Portrait (sensor)",
-            Self::ReverseLandscape => "Landscape (reversed)",
-            Self::ReversePortrait => "Portrait (reversed)",
-            Self::Auto => "Automatic rotation",
+            Self::Landscape => tr("Landscape (sensor)"),
+            Self::Portrait => tr("Portrait (sensor)"),
+            Self::ReverseLandscape => tr("Landscape (reversed)"),
+            Self::ReversePortrait => tr("Portrait (reversed)"),
+            Self::Auto => tr("Automatic rotation"),
         }
     }
     pub fn android_value(self) -> i32 {
@@ -254,6 +257,7 @@ impl Config {
         config.device.migrate_missing(&value, &legacy);
         config.name = truncate_player_name(&config.name);
         config.theme.sanitize();
+        i18n::set(config.language);
         crate::ha_launcher::client::ui_theme::set_active_theme(config.theme.resolve());
         crate::ha_launcher::client::ui_theme::motion::set_reduced_motion(
             config.disable_launcher_animations
@@ -310,19 +314,26 @@ impl Config {
     }
     pub fn last_name_changed_label(&self) -> &str {
         if self.last_name_changed.trim().is_empty() {
-            "Default profile (Never changed)"
+            tr("Default profile (Never changed)")
         } else {
             &self.last_name_changed
         }
     }
     pub fn ui_scale_label(&self) -> &'static str {
         match self.ui_scale_percent {
-            85 => "85% (Compact)",
-            100 => "100% (Default DPI)",
-            115 => "115% (Large)",
-            130 => "130% (Extra Large)",
-            _ => "Auto (Phone DPI)",
+            85 => tr("85% (Compact)"),
+            100 => tr("100% (Default DPI)"),
+            115 => tr("115% (Large)"),
+            130 => tr("130% (Extra Large)"),
+            _ => tr("Auto (Phone DPI)"),
         }
+    }
+    /// Writes the launcher's selected language into the active profile's `options.txt`.
+    pub fn apply_language_to_game(&self, home: &Path) {
+        let code = self.language.game_code();
+        self.update_game_settings(home, |settings| {
+            settings.language = code.to_owned();
+        });
     }
     /// The rendering mode chosen in the launcher, as the instance's graphics API: OpenGL ES, or
     /// Starling's own choice (Vulkan, and OpenGL ES after a driver that died starting).
@@ -433,13 +444,13 @@ impl Page {
     ];
     pub fn name(self) -> &'static str {
         match self {
-            Self::Play => "Play",
-            Self::Mods => "Mods",
-            Self::Packs => "Resource Pack",
-            Self::Shaders => "Shaders",
-            Self::Installed => "Installed",
-            Self::Settings => "Settings",
-            Self::Skins => "Skins",
+            Self::Play => tr("Play"),
+            Self::Mods => tr("Mods"),
+            Self::Packs => tr("Resource Pack"),
+            Self::Shaders => tr("Shaders"),
+            Self::Installed => tr("Installed"),
+            Self::Settings => tr("Settings"),
+            Self::Skins => tr("Skins"),
         }
     }
     pub fn is_catalog(self) -> bool {
@@ -465,14 +476,14 @@ pub enum SettingsCategory {
 impl SettingsCategory {
     pub fn title(self) -> &'static str {
         match self {
-            Self::Overview => "Settings",
-            Self::Video => "Video Settings",
-            Self::Launcher => "Launcher Settings",
-            Self::Theme => "Theme Customization",
-            Self::Controls => "Controls & HUD Layout",
-            Self::Experimental => "Experimental Stuff",
-            Self::Diagnostics => "Diagnostics & Logs",
-            Self::Account => "Account",
+            Self::Overview => tr("Settings"),
+            Self::Video => tr("Video Settings"),
+            Self::Launcher => tr("Launcher Settings"),
+            Self::Theme => tr("Theme Customization"),
+            Self::Controls => tr("Controls & HUD Layout"),
+            Self::Experimental => tr("Experimental Stuff"),
+            Self::Diagnostics => tr("Diagnostics & Logs"),
+            Self::Account => tr("Account"),
         }
     }
 }
@@ -537,7 +548,7 @@ impl TransferTracker {
         }
         let s = self.speed_mib_s.max(0.0);
         if s < 0.05 {
-            "Calculating...".into()
+            tr("Calculating...").into()
         } else if s < 1.0 {
             format!("{:.0} KiB/s", s * 1024.0)
         } else {
@@ -546,21 +557,27 @@ impl TransferTracker {
     }
     pub fn eta_label(&self, done_mib: f64, total_mib: f64) -> String {
         if self.paused {
-            return "Paused".into();
+            return tr("Paused").into();
         }
         let rem = (total_mib - done_mib).max(0.0);
         if rem <= 0.05 {
-            return "ETA <1s".into();
+            return tr("ETA <1s").into();
         }
         let speed = self.speed_mib_s;
         if speed <= 0.05 {
-            return "ETA --".into();
+            return tr("ETA --").into();
         }
         let secs = (rem / speed).ceil() as u64;
         if secs >= 60 {
-            format!("ETA {}m {:02}s", secs / 60, secs % 60)
+            trf(
+                "ETA {m}m {s}s",
+                &[
+                    ("m", &(secs / 60).to_string()),
+                    ("s", &format!("{:02}", secs % 60)),
+                ],
+            )
         } else {
-            format!("ETA {secs}s")
+            trf("ETA {s}s", &[("s", &secs.to_string())])
         }
     }
 }
@@ -619,10 +636,10 @@ impl InstalledFilter {
     pub const ALL: [Self; 4] = [Self::All, Self::Mods, Self::Packs, Self::Shaders];
     pub fn label(self) -> &'static str {
         match self {
-            Self::All => "All",
-            Self::Mods => "Mods",
-            Self::Packs => "Resource Packs",
-            Self::Shaders => "Shaders",
+            Self::All => tr("All"),
+            Self::Mods => tr("Mods"),
+            Self::Packs => tr("Resource Packs"),
+            Self::Shaders => tr("Shaders"),
         }
     }
     pub fn matches(self, kind: crate::ha_launcher::client::content_files::Kind) -> bool {
@@ -647,10 +664,10 @@ pub enum InstalledSort {
 impl InstalledSort {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Name => "Sort: Name",
-            Self::Type => "Sort: Type",
-            Self::Size => "Sort: Size",
-            Self::Status => "Sort: Status",
+            Self::Name => tr("Sort: Name"),
+            Self::Type => tr("Sort: Type"),
+            Self::Size => tr("Sort: Size"),
+            Self::Status => tr("Sort: Status"),
         }
     }
     pub fn next(self) -> Self {
@@ -1144,14 +1161,14 @@ impl Catalog {
 
     pub fn fm_copy_or_cut(&mut self, home: &Path, is_cut: bool) {
         if self.fm_selected.is_empty() {
-            self.status = "Select one or more files or folders first.".into();
+            self.status = tr("Select one or more files or folders first.").into();
             return;
         }
         let game = self.config.game_home(home);
         let mut paths = Vec::new();
         for rel in &self.fm_selected {
             if is_cut && crate::ha_launcher::document_store::is_protected_root_folder(rel) {
-                self.status = format!("Built-in root folder '{rel}' cannot be moved.");
+                self.status = trf("Built-in root folder '{rel}' cannot be moved.", &[("rel", rel)]);
                 return;
             }
             match crate::ha_launcher::document_store::resolve_fm_path(home, &game, rel) {
@@ -1164,15 +1181,16 @@ impl Catalog {
         }
         let count = paths.len();
         self.fm_clipboard = Some((paths, is_cut));
-        self.status = format!(
-            "{} {count} item(s) to clipboard. Open destination folder and tap Paste.",
-            if is_cut { "Cut" } else { "Copied" }
+        let action = if is_cut { tr("Cut") } else { tr("Copied") };
+        self.status = trf(
+            "{action} {count} item(s) to clipboard. Open destination folder and tap Paste.",
+            &[("action", action), ("count", &count.to_string())],
         );
     }
 
     pub fn fm_paste_here(&mut self, home: &Path) {
         let Some((sources, is_cut)) = self.fm_clipboard.clone() else {
-            self.status = "Clipboard is empty.".into();
+            self.status = tr("Clipboard is empty.").into();
             return;
         };
         let game = self.config.game_home(home);
@@ -1188,10 +1206,14 @@ impl Catalog {
                     self.fm_clipboard = None;
                 }
                 self.fm_selected.clear();
-                self.status = format!(
-                    "{} {count} item(s) into '/{}'.",
-                    if is_cut { "Moved" } else { "Pasted" },
-                    self.fm_current_dir
+                let action = if is_cut { tr("Moved") } else { tr("Pasted") };
+                self.status = trf(
+                    "{action} {count} item(s) into '/{dir}'.",
+                    &[
+                        ("action", action),
+                        ("count", &count.to_string()),
+                        ("dir", &self.fm_current_dir),
+                    ],
                 );
                 self.refresh(home);
             }
@@ -1209,7 +1231,7 @@ impl Catalog {
         match crate::ha_launcher::document_store::fm_delete(home, &game, &paths) {
             Ok(count) => {
                 self.fm_selected.clear();
-                self.status = format!("Deleted {count} item(s).");
+                self.status = trf("Deleted {count} item(s).", &[("count", &count.to_string())]);
                 self.refresh(home);
             }
             Err(e) => {
@@ -1230,7 +1252,7 @@ impl Catalog {
                 self.editing = None;
                 self.fm_selected.clear();
                 crate::ha_launcher::platform::hide();
-                self.status = format!("Renamed to '{new_name}'.");
+                self.status = trf("Renamed to '{name}'.", &[("name", &new_name)]);
                 self.refresh(home);
             }
             Err(e) => {
@@ -1255,7 +1277,7 @@ impl Catalog {
                 self.fm_modal = None;
                 self.editing = None;
                 crate::ha_launcher::platform::hide();
-                self.status = format!("Created folder '{folder_name}'.");
+                self.status = trf("Created folder '{name}'.", &[("name", &folder_name)]);
                 self.refresh(home);
             }
             Err(e) => {
@@ -1290,11 +1312,11 @@ impl Catalog {
         self.worker = None;
         self.downloading = None;
         self.downloading_title.clear();
-        self.status = "Download cancelled.".into();
+        self.status = tr("Download cancelled.").into();
     }
     pub fn download_label(&self, project: &Project) -> Option<String> {
         if native_unsupported(project) {
-            return Some("Unsupported".into());
+            return Some(tr("Unsupported").into());
         }
         if self
             .downloading
@@ -1324,7 +1346,7 @@ impl Catalog {
                             || item.file == format!("horizon-native-mods/{}.hnmod", project.id))
                 }))
         {
-            return Some("Installed".into());
+            return Some(tr("Installed").into());
         }
         None
     }
@@ -1334,9 +1356,9 @@ impl Catalog {
             .as_ref()
             .is_some_and(|(source, id)| *source == project.source && *id == project.id)
         {
-            "Retry"
+            tr("Retry")
         } else {
-            "Install"
+            tr("Install")
         }
     }
     fn job(&mut self, status: &str, job: impl FnOnce() -> Result<Reply, String> + Send + 'static) {
@@ -1716,7 +1738,7 @@ impl Catalog {
                 self.import_native(home);
             } else {
                 self.results.clear();
-                self.status = "Press Import .hmod to download this HTTPS link".into();
+                self.status = tr("Press Import .hmod to download this HTTPS link").into();
             }
             return;
         }
@@ -1733,7 +1755,7 @@ impl Catalog {
             self.fetch_icons(home);
         } else {
             self.results.clear();
-            self.status = "Searching... You can switch tabs while results load.".into();
+            self.status = tr("Searching... You can switch tabs while results load.").into();
         }
         self.start_search();
     }
@@ -1868,7 +1890,7 @@ impl Catalog {
         };
 
         if native_unsupported(&project) {
-            self.status = "Native .hnmod mods are temporarily unsupported on Android. Built-in mods remain available.".into();
+            self.status = tr("Native .hnmod mods are temporarily unsupported on Android. Built-in mods remain available.").into();
             return;
         }
         if self.busy() || self.download_label(&project).is_some() {
@@ -1976,7 +1998,7 @@ impl Catalog {
         match item.kind {
             crate::ha_launcher::client::content_files::Kind::Mods => {
                 if !cfg!(target_pointer_width = "64") {
-                    self.status = "Sandboxed code mods require a 64-bit APK".into();
+                    self.status = tr("Sandboxed code mods require a 64-bit APK").into();
                     return;
                 }
                 let mut on = crate::ha_launcher::client::mod_list::ModList::load(&game);
@@ -1989,7 +2011,7 @@ impl Catalog {
                         on.enabled.insert(bid.to_owned());
                     }
                     on.save(&game);
-                    self.status = "Selection saved for the next game launch".into();
+                    self.status = tr("Selection saved for the next game launch").into();
                     self.refresh(home);
                     return;
                 }
@@ -2022,7 +2044,7 @@ impl Catalog {
                 settings.save(&path);
             }
         }
-        self.status = "Selection saved for the next game launch".into();
+        self.status = tr("Selection saved for the next game launch").into();
         self.refresh(home);
     }
     pub fn remove_local(&mut self, home: &Path) {
@@ -2216,7 +2238,7 @@ impl Catalog {
                         let _ = self.config.save(home);
                         crate::ha_launcher::platform::show(&self.config.custom_profile_desc);
                         self.status =
-                            "Step 2/2: Edit preset description and press Enter to save.".into();
+                            tr("Step 2/2: Edit preset description and press Enter to save.").into();
                         return;
                     }
                     let game_home = self.config.game_home(home);
@@ -2229,8 +2251,10 @@ impl Catalog {
                     );
                     touch.active_profile = clean.clone();
                     let _ = touch.save_profile(&game_home, &clean);
-                    self.status =
-                        format!("Saved controls as '{clean}' in controlmap/{clean}.json.");
+                    self.status = trf(
+                        "Saved controls as '{name}' in controlmap/{name}.json.",
+                        &[("name", &clean)],
+                    );
                 } else if self.editing == Some("profile_desc") {
                     let game_home = self.config.game_home(home);
                     let mut touch = crate::ha_launcher::client::touch::Settings::load_from(
@@ -2244,10 +2268,12 @@ impl Catalog {
                         }
                         touch.preset_description = desc;
                         let _ = touch.save_replace_preset(&game_home);
-                        self.status = format!(
-                            "Updated {} preset '{}'.",
-                            touch.control_style.label(),
-                            touch.preset_name
+                        self.status = trf(
+                            "Updated {style} preset '{preset}'.",
+                            &[
+                                ("style", tr(touch.control_style.label())),
+                                ("preset", &touch.preset_name),
+                            ],
                         );
                     } else {
                         let final_name = if name.is_empty() {
@@ -2256,12 +2282,14 @@ impl Catalog {
                             name
                         };
                         let _ = touch.save_new_preset(&game_home, &final_name, &desc);
-                        self.status = format!(
-                            "Saved new {} preset '{}' (controls/{}/{}.json).",
-                            touch.control_style.label(),
-                            touch.preset_name,
-                            touch.control_style.storage_subdir(),
-                            touch.preset_id
+                        self.status = trf(
+                            "Saved new {style} preset '{preset}' (controls/{dir}/{id}.json).",
+                            &[
+                                ("style", tr(touch.control_style.label())),
+                                ("preset", &touch.preset_name),
+                                ("dir", touch.control_style.storage_subdir()),
+                                ("id", &touch.preset_id),
+                            ],
                         );
                     }
                     self.config.preset_edit_mode.clear();
@@ -2271,7 +2299,7 @@ impl Catalog {
                     crate::ha_launcher::client::ui_theme::set_active_theme(
                         self.config.theme.resolve(),
                     );
-                    self.status = "Custom theme color applied and saved.".into();
+                    self.status = tr("Custom theme color applied and saved.").into();
                 } else {
                     crate::ha_launcher::client::ui_theme::set_active_theme(
                         self.config.theme.resolve(),
@@ -2297,7 +2325,12 @@ fn install_modrinth_jar_fallback(
     let versions = source.versions(project)?;
     let version = browser::pick(Kind::Mod, &versions, true)
         .or_else(|| versions.iter().find(|v| v.file().is_some()))
-        .ok_or_else(|| format!("{} has no downloadable mod version.", project.title))?;
+        .ok_or_else(|| {
+            trf(
+                "{title} has no downloadable mod version.",
+                &[("title", &project.title)],
+            )
+        })?;
     let file = version
         .file()
         .ok_or_else(|| format!("{} has no primary file.", project.title))?;

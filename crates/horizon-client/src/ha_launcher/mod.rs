@@ -22,6 +22,7 @@ pub(crate) mod document_bridge;
 pub(crate) mod document_store;
 pub(crate) mod documents;
 pub(crate) mod gallery;
+pub(crate) mod i18n;
 pub(crate) mod launcher;
 pub(crate) mod native_ime;
 pub(crate) mod platform;
@@ -162,13 +163,14 @@ pub(crate) mod client {
                 Self::Finalize,
             ];
             pub fn label(self) -> &'static str {
+                use crate::ha_launcher::i18n::tr;
                 match self {
-                    Self::Metadata => "Checking Minecraft version",
-                    Self::Download => "Downloading game resources and sound",
-                    Self::Extract => "Unpacking verified files",
-                    Self::WorldData => "Preparing worlds and registries",
-                    Self::Controls => "Downloading touch controls",
-                    Self::Finalize => "Finishing installation",
+                    Self::Metadata => tr("Checking Minecraft version"),
+                    Self::Download => tr("Downloading game resources and sound"),
+                    Self::Extract => tr("Unpacking verified files"),
+                    Self::WorldData => tr("Preparing worlds and registries"),
+                    Self::Controls => tr("Downloading touch controls"),
+                    Self::Finalize => tr("Finishing installation"),
                 }
             }
         }
@@ -314,16 +316,20 @@ pub fn acknowledge_play(private: &Path) {
 /// (`StarlingActivity.restart`).
 pub fn play(installed: bool) -> Result<(), String> {
     let marker = horizon_client::logging::private_home().join(PLAY);
-    std::fs::write(&marker, b"")
-        .map_err(|error| format!("Could not save the launch request. {error}"))?;
+    std::fs::write(&marker, b"").map_err(|error| {
+        i18n::trf(
+            "Could not save the launch request. {error}",
+            &[("error", &error.to_string())],
+        )
+    })?;
     let message = if installed {
-        horizon_client::lang::get_or("starling.restart.play", "Starting Starling…")
+        horizon_client::lang::get_or("starling.restart.play", i18n::tr("Starting Starling…"))
     } else {
-        horizon_client::lang::get_or("starling.restart.setup", "Opening setup…")
+        horizon_client::lang::get_or("starling.restart.setup", i18n::tr("Opening setup…"))
     };
     if !crate::android::call_restart(&message) {
         let _ = std::fs::remove_file(marker);
-        return Err("Android could not start Starling. Try again.".into());
+        return Err(i18n::tr("Android could not start Starling. Try again.").into());
     }
     Ok(())
 }
@@ -369,7 +375,9 @@ pub fn game_started(folder: &Path, home: &Path) {
             log::warn!("Launcher: cannot start the performance recording: {error}");
         }
     }
-    let _ = home;
+    if !home.join("options.txt").exists() && config.language != i18n::LauncherLanguage::English {
+        config.apply_language_to_game(folder);
+    }
     // The theme and its motion came with Config::load.
     client::ui_theme::set_ui_scale_percent(config.ui_scale_percent);
 }

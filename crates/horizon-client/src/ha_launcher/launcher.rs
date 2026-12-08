@@ -131,6 +131,7 @@ impl Launcher {
             }
         });
         let mut catalog = Catalog::new(&home);
+        crate::ha_launcher::i18n::apply(catalog.config.language);
         if crate::ha_launcher::diagnostics::previous_unclean(&home) {
             catalog.status = crate::ha_launcher::diagnostics::summary(&home);
         }
@@ -141,7 +142,7 @@ impl Launcher {
             if let Err(error) = catalog.config.save(&home) {
                 log::warn!("Could not save graphics recovery choice: {error}");
             }
-            catalog.status = "Previous Vulkan startup was interrupted. Using Vulkan compatibility; you can change Rendering mode in Settings.".into();
+            catalog.status = crate::ha_launcher::i18n::tr("Previous Vulkan startup was interrupted. Using Vulkan compatibility; you can change Rendering mode in Settings.").into();
         }
         crate::ha_launcher::configure_input_mode(catalog.config.input_host);
         crate::ha_launcher::device_runtime::configure(catalog.config.device);
@@ -442,9 +443,14 @@ impl Launcher {
         crate::ha_launcher::device_runtime::configure(self.catalog.config.device);
         crate::ha_launcher::platform::hide();
         self.catalog.config.save(&self.home)?;
+        let game_home = self.catalog.config.game_home(&self.home);
+        if !game_home.join("options.txt").exists()
+            && self.catalog.config.language != crate::ha_launcher::i18n::LauncherLanguage::English
+        {
+            self.catalog.config.apply_language_to_game(&self.home);
+        }
         if installed {
             self.catalog.config.apply_experimental_to_game(&self.home);
-            let game_home = self.catalog.config.game_home(&self.home);
             std::fs::create_dir_all(&game_home)?;
             // Migrate the earlier launcher preset once; subsequent edits belong to Key Binds.
             let keypad_path = game_home.join("horizon-keypad.json");
@@ -616,11 +622,15 @@ impl ApplicationHandler for Launcher {
                     // The share sheet, as the game's Diagnostics opens it: the report is in the
                     // app's own files, which the player can't reach otherwise.
                     let _ = crate::android::share_diagnostic(&name);
-                    format!(
-                        "Saved {name} in Reports. Review the ZIP before sharing; nothing was uploaded."
+                    crate::ha_launcher::i18n::trf(
+                        "Saved {file} in Reports. Review the ZIP before sharing; nothing was uploaded.",
+                        &[("file", &name)],
                     )
                 }
-                Err(error) => format!("Diagnostic export failed: {error}"),
+                Err(error) => crate::ha_launcher::i18n::trf(
+                    "Diagnostic export failed: {error}",
+                    &[("error", &error)],
+                ),
             };
         }
         crate::ha_launcher::platform::poll_gamepad_connections();
@@ -640,7 +650,7 @@ impl ApplicationHandler for Launcher {
             if let Err(error) = result {
                 let message = error.to_string();
                 if message.contains("Dns Failed") || message.contains("lookup address") {
-                    self.fail("Minecraft download interrupted: DNS could not resolve the download host. Check your connection, VPN or Private DNS, then retry Download. Completed files are kept.");
+                    self.fail(crate::ha_launcher::i18n::tr("Minecraft download interrupted: DNS could not resolve the download host. Check your connection, VPN or Private DNS, then retry Download. Completed files are kept."));
                 } else {
                     self.fail(error);
                 }
@@ -677,7 +687,9 @@ impl ApplicationHandler for Launcher {
             }
         }
         for result in crate::ha_launcher::gallery::poll() {
-            self.catalog.status = result.unwrap_or_else(|e| format!("File export failed: {e}"));
+            self.catalog.status = result.unwrap_or_else(|e| {
+                crate::ha_launcher::i18n::trf("File export failed: {error}", &[("error", &e)])
+            });
         }
         if self.login.poll() {
             self.refresh_wardrobe_account();

@@ -13,12 +13,22 @@ name: android
 # horizon-debug, password android); a tag elsewhere publishes nothing.
 on:
   push:
-    branches: [android, starling, integration]
+    branches: [main, android, starling, integration]
     tags: ['v*']
   pull_request:
     types: [opened, synchronize, reopened]
   workflow_dispatch:
     inputs:
+      abi:
+        description: Which Android ABI to build (all, or a single ABI for a faster run)
+        type: choice
+        default: all
+        options:
+          - all
+          - arm64-v8a
+          - armeabi-v7a
+          - x86
+          - x86_64
       keep_symbols:
         description: Ship the library unstripped, for a profiler (simpleperf) to name its functions
         type: boolean
@@ -42,17 +52,32 @@ env:
   PREVIEW: ${{ !(github.repository == 'starling-client/starling' && (startsWith(github.ref, 'refs/tags/v') || inputs.release_key)) && 'true' || 'false' }}
 concurrency:
   group: android-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') }}
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.set.outputs.matrix }}
+    steps:
+      - id: set
+        env:
+          ABI: ${{ inputs.abi || 'all' }}
+        run: |
+          case "$ABI" in
+            arm64-v8a)   m='[{"abi":"arm64-v8a","target":"aarch64-linux-android"}]' ;;
+            armeabi-v7a) m='[{"abi":"armeabi-v7a","target":"armv7-linux-androideabi"}]' ;;
+            x86)         m='[{"abi":"x86","target":"i686-linux-android"}]' ;;
+            x86_64)      m='[{"abi":"x86_64","target":"x86_64-linux-android"}]' ;;
+            *)           m='[{"abi":"arm64-v8a","target":"aarch64-linux-android"},{"abi":"armeabi-v7a","target":"armv7-linux-androideabi"},{"abi":"x86","target":"i686-linux-android"},{"abi":"x86_64","target":"x86_64-linux-android"}]' ;;
+          esac
+          echo "matrix=$m" >> "$GITHUB_OUTPUT"
+
   apk:
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { abi: arm64-v8a, target: aarch64-linux-android }
-          - { abi: armeabi-v7a, target: armv7-linux-androideabi }
-          - { abi: x86, target: i686-linux-android }
-          - { abi: x86_64, target: x86_64-linux-android }
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     # The release key's environment, for a release build only (none otherwise).
     environment: ${{ (github.repository == 'starling-client/starling' && (startsWith(github.ref, 'refs/tags/v') || inputs.release_key)) && 'release' || '' }}
     runs-on: ubuntu-latest
@@ -81,7 +106,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: android-${{ matrix.abi }}
-          save-if: ${{ github.ref == 'refs/heads/android' || github.ref == 'refs/heads/starling' }}
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/android' || github.ref == 'refs/heads/starling' }}
       - name: Unpack the release key
         if: env.RELEASE_BUILD == 'true'
         env:
