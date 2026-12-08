@@ -20,12 +20,12 @@ on:
   workflow_dispatch:
     inputs:
       abi:
-        description: Which Android ABI to build (all, or a single ABI for a faster run)
+        description: Which Android ABI to build (arm64-v8a by default, or all / another ABI)
         type: choice
-        default: all
+        default: arm64-v8a
         options:
-          - all
           - arm64-v8a
+          - all
           - armeabi-v7a
           - x86
           - x86_64
@@ -61,7 +61,7 @@ jobs:
     steps:
       - id: set
         env:
-          ABI: ${{ inputs.abi || 'all' }}
+          ABI: ${{ inputs.abi || (github.repository == 'starling-client/starling' && 'all' || 'arm64-v8a') }}
         run: |
           case "$ABI" in
             arm64-v8a)   m='[{"abi":"arm64-v8a","target":"aarch64-linux-android"}]' ;;
@@ -107,14 +107,21 @@ jobs:
         with:
           shared-key: android-${{ matrix.abi }}
           save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/android' || github.ref == 'refs/heads/starling' }}
-      - name: Unpack the release key
-        if: env.RELEASE_BUILD == 'true'
+      - name: Unpack the signing key
         env:
           KEYSTORE: ${{ secrets.STARLING_KEYSTORE_BASE64 }}
+          ALIAS: ${{ secrets.STARLING_KEY_ALIAS }}
         run: |
-          test -n "$KEYSTORE" || { echo "STARLING_KEYSTORE_BASE64 is not set"; exit 1; }
-          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/starling-release.jks"
-          echo "HORIZON_ANDROID_KEYSTORE=$RUNNER_TEMP/starling-release.jks" >> "$GITHUB_ENV"
+          if [ -z "$KEYSTORE" ]; then
+            if [ "$RELEASE_BUILD" = "true" ]; then
+              echo "STARLING_KEYSTORE_BASE64 is not set"
+              exit 1
+            fi
+            exit 0
+          fi
+          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/starling-release.p12"
+          echo "HORIZON_ANDROID_KEYSTORE=$RUNNER_TEMP/starling-release.p12" >> "$GITHUB_ENV"
+          echo "HORIZON_ANDROID_KEY_ALIAS=${ALIAS:-starling}" >> "$GITHUB_ENV"
       # The fast profile's 16 codegen units of the game's crate took more than the runner's 16 GB, and the runner
       # went: swap, on the large temporary disk where there is one, and three units at a time instead of four.
       - name: Make room for the release build
@@ -132,7 +139,7 @@ jobs:
           echo "CARGO_BUILD_JOBS=3" >> "$GITHUB_ENV"
       # Where build_apk.py keeps its debug key (alias horizon-debug, password android).
       - name: Unpack the debug key
-        if: env.RELEASE_BUILD != 'true'
+        if: env.RELEASE_BUILD != 'true' && env.HORIZON_ANDROID_KEYSTORE == ''
         env:
           KEYSTORE: ${{ secrets.STARLING_DEBUG_KEYSTORE_BASE64 }}
         run: |
@@ -149,7 +156,6 @@ jobs:
         env:
           RUSTFLAGS: ${{ matrix.abi == 'arm64-v8a' && !inputs.native_mods && '-C prefer-dynamic' || '' }}
           ABI: ${{ matrix.abi }}
-          HORIZON_ANDROID_KEY_ALIAS: ${{ env.RELEASE_BUILD == 'true' && secrets.STARLING_KEY_ALIAS || 'horizon-debug' }}
           HORIZON_ANDROID_STORE_PASSWORD: ${{ secrets.STARLING_STORE_PASSWORD }}
           HORIZON_ANDROID_KEY_PASSWORD: ${{ secrets.STARLING_KEY_PASSWORD }}
           MODS: ${{ inputs.native_mods }}
