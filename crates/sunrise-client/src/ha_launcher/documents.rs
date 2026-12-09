@@ -685,11 +685,12 @@ pub fn draw_ui(ui: &mut Ui<'_>) {
     let y = ((ui.h - height) / 2.0).max(0.0);
     ui.rounded(0.0, 0.0, ui.w, ui.h, 0.0, rgba(0, 0, 0, 180));
     ui.rounded(x, y, w, height, 2.0, color::BG);
-    ui.text(
+    ui.text_clipped(
         Face::Medium,
         20.0,
         x + 12.0,
         y + 12.0,
+        (w - 24.0).max(60.0),
         color::TEXT,
         if s.conflict.is_some() {
             tr("File exists")
@@ -707,11 +708,12 @@ pub fn draw_ui(ui: &mut Ui<'_>) {
             [x + 12.0 + i as f32 * width, y + 92.0, width - 4.0, 38.0]
         };
         ui.rounded(rect[0], rect[1], rect[2], rect[3], 2.0, color::RAISED);
-        ui.text(
+        ui.text_clipped(
             Face::Medium,
             16.0,
             rect[0] + 8.0,
             rect[1] + 7.0,
+            (rect[2] - 16.0).max(20.0),
             color::TEXT,
             label,
         );

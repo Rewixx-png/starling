@@ -384,19 +384,21 @@ impl Chooser {
         let slide = (1.0 - modal_anim.clamp(0.0, 1.0)) * 16.0;
         targets.clear();
         ui.draw_theme_background(0.0, 0.0, w, h, &theme);
-        ui.text(
+        ui.text_clipped(
             Face::SemiBold,
             24.0,
             32.0,
             32.0 + slide,
+            (w - 64.0).max(80.0),
             theme.text_primary,
             self.title,
         );
-        ui.text(
+        ui.text_clipped(
             Face::Regular,
             14.0,
             32.0,
             74.0 + slide,
+            (w - 64.0).max(80.0),
             theme.text_muted,
             self.help,
         );
@@ -456,19 +458,23 @@ impl Chooser {
             if *selected {
                 ui.rounded(53.0, y + 31.0, 12.0, 12.0, 6.0, theme.accent);
             }
-            ui.text(
+            let has_delete = self.deletes.get(i).copied().flatten().is_some();
+            let row_text_w = (w - 132.0 - if has_delete { 108.0 } else { 0.0 }).max(80.0);
+            ui.text_clipped(
                 Face::SemiBold,
                 17.0,
                 84.0,
                 y + 11.0,
+                row_text_w,
                 theme.text_primary,
                 label,
             );
-            ui.text(
+            ui.text_clipped(
                 Face::Regular,
                 13.0,
                 84.0,
                 y + 40.0,
+                row_text_w,
                 theme.text_muted,
                 detail,
             );

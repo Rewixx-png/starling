@@ -301,11 +301,12 @@ impl Login {
         } else {
             detail.to_owned()
         };
-        ui.text(
+        ui.text_clipped(
             Face::Regular,
             11.5,
             tx,
             y + h - 21.0,
+            (w - avatar - 56.0).max(60.0),
             if current {
                 login_accent()
             } else {
@@ -442,13 +443,17 @@ impl Login {
         );
         targets.push((close, Action::CloseLogin));
         let text_x = if self.providers { x + 22.0 } else { x + 64.0 };
-        ui.text(Face::SemiBold, 20.0, text_x, y + 14.0, login_text(), title);
-        let fitted = ui.fit_text(
-            Face::Regular,
-            12.5,
-            &subtitle,
-            (x + w - 70.0 - text_x).max(70.0),
+        let header_max = (x + w - 70.0 - text_x).max(70.0);
+        ui.text_clipped(
+            Face::SemiBold,
+            20.0,
+            text_x,
+            y + 14.0,
+            header_max,
+            login_text(),
+            title,
         );
+        let fitted = ui.fit_text(Face::Regular, 12.5, &subtitle, header_max);
         ui.text(
             Face::Regular,
             12.5,
@@ -511,11 +516,12 @@ impl Login {
                     login_accent(),
                     mark,
                 );
-                ui.text(
+                ui.text_clipped(
                     Face::SemiBold,
                     15.0,
                     cx + 14.0,
                     cy + 50.0,
+                    (cw - 28.0).max(40.0),
                     login_text(),
                     label,
                 );
@@ -807,11 +813,12 @@ impl Login {
             },
             &fitted,
         );
-        ui.text(
+        ui.text_clipped(
             Face::Regular,
             11.0,
             name_x,
             card[1] + 60.0,
+            (card[2] - 100.0).max(60.0),
             login_muted(),
             if self.signed_in {
                 tr("Microsoft · Connected")

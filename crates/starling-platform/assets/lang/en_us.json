@@ -449,6 +449,7 @@
   "starling.native.list.custom_danger": "Compiling uses another build server: %s. We take no responsibility for it.",
   "starling.native.chosen.custom_danger": "This build came from %s, not from Starling's server.",
   "starling.native.compiling_time": "Compiling: %s:%s",
+  "starling.native.store.builtin_only": "%s is already built into Starling — no compilation needed. Remove its extra .smod file from sunrise-mods and enable the built-in mod in Mods.",
   "starling.native.store.no_build": "The mod store has no libraries for this Starling (%s, %s) yet. Try again in a while.",
   "starling.native.store.no_builds_yet": "The mod store has no builds yet. Try again later.",
   "starling.native.store.no_mods": "There is no native mod to compile.",

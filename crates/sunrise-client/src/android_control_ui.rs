@@ -1420,15 +1420,25 @@ fn draw_input_picker_modal(
             } else {
                 tr("Each GoyControl button can trigger up to 3 Keyboard or Mouse events simultaneously.")
             };
-            ui.text(
+            let dlg_text_w = (dw - 32.0).max(80.0);
+            ui.text_clipped(
                 Face::SemiBold,
                 13.5,
                 dx + 16.0,
                 dy + 12.0,
+                dlg_text_w,
                 text_c,
                 &title_str,
             );
-            ui.text(Face::Regular, 10.0, dx + 16.0, dy + 31.0, muted_c, sub_str);
+            ui.text_clipped(
+                Face::Regular,
+                10.0,
+                dx + 16.0,
+                dy + 31.0,
+                dlg_text_w,
+                muted_c,
+                sub_str,
+            );
             let cw = (dw - 40.0) * 0.5;
             let r_kb = [dx + 16.0, dy + 54.0, cw, 76.0];
             let r_ms = [dx + 24.0 + cw, dy + 54.0, cw, 76.0];
@@ -1595,11 +1605,12 @@ fn draw_input_picker_modal(
                     &[("slot", &(event_slot + 1).to_string())],
                 )
             };
-            ui.text(
+            ui.text_clipped(
                 Face::SemiBold,
                 13.0,
                 dx + 14.0,
                 dy + 11.0,
+                (dw - 96.0).max(80.0),
                 text_c,
                 &title_str,
             );
@@ -2993,21 +3004,31 @@ impl TouchUi {
             18.0,
             accent_hi,
         );
-        ui.text(
+        let header_right = if let Some(r) = hub_launcher_button(dx, dy, dw) {
+            r[0] - 8.0
+        } else if dx + dw - 188.0 > dx + 220.0 {
+            dx + dw - 196.0
+        } else {
+            dx + dw - 84.0
+        };
+        let header_max = (header_right - (dx + 52.0)).max(60.0);
+        ui.text_clipped(
             Face::SemiBold,
             13.5,
             dx + 52.0,
             dy + 8.0,
+            header_max,
             text_c,
             tr("Starling Control Hub"),
         );
         // The line under the title gives way to the Launcher button on a narrow hub.
         if hub_launcher_button(dx, dy, dw).is_none_or(|r| r[0] >= dx + HUB_LINE_END) {
-            ui.text(
+            ui.text_clipped(
                 Face::Regular,
                 9.6,
                 dx + 52.0,
                 dy + 25.0,
+                header_max,
                 muted_c,
                 tr("Configure touch controls, virtual mouse & feedback"),
             );
@@ -3062,11 +3083,12 @@ impl TouchUi {
             }
             let fg = if active { text_c } else { muted_c };
             ui.icon(ic, tab_r[0] + 9.0, tab_r[1] + 9.0, 15.0, fg);
-            ui.text(
+            ui.text_clipped(
                 if active { Face::SemiBold } else { Face::Medium },
                 10.6,
                 tab_r[0] + 29.0,
                 tab_r[1] + 8.0,
+                (tab_r[2] - 35.0).max(40.0),
                 fg,
                 lbl,
             );
@@ -3097,8 +3119,33 @@ impl TouchUi {
             let row_h = 46.0;
             ui.rounded(cx, ry, cw, row_h, 11.0, card_bg);
             ui.border(cx, ry, cw, row_h, 11.0, border_c);
-            ui.text(Face::SemiBold, 11.0, cx + 14.0, ry + 6.0, text_c, title);
-            ui.text(Face::Regular, 9.2, cx + 14.0, ry + 24.0, muted_c, sub);
+            let row_text_w = (cw
+                - if right_badge.is_some() {
+                    94.0
+                } else if on.is_some() {
+                    82.0
+                } else {
+                    40.0
+                })
+            .max(60.0);
+            ui.text_clipped(
+                Face::SemiBold,
+                11.0,
+                cx + 14.0,
+                ry + 6.0,
+                row_text_w,
+                text_c,
+                title,
+            );
+            ui.text_clipped(
+                Face::Regular,
+                9.2,
+                cx + 14.0,
+                ry + 24.0,
+                row_text_w,
+                muted_c,
+                sub,
+            );
             if let Some(state) = on {
                 ui.m3_switch(cx + cw - 62.0, ry + 9.0, state);
             } else if let Some(badge) = right_badge {
@@ -3123,22 +3170,24 @@ impl TouchUi {
         match self.hub_tab {
             0 => {
                 // Tab 0: Recommended (Real-Time Resolution, Touch Sensitivity, Virtual Mouse, Quick Controls & Animations)
-                ui.text(
+                ui.text_clipped(
                     Face::SemiBold,
                     10.2,
                     cx,
                     body_y,
+                    cw,
                     muted_c,
                     tr("REAL-TIME 3D RESOLUTION & PERFORMANCE"),
                 );
                 let res_y = body_y + 18.0;
                 ui.rounded(cx, res_y, cw, 78.0, 11.0, card_bg);
                 ui.border(cx, res_y, cw, 78.0, 11.0, border_c);
-                ui.text(
+                ui.text_clipped(
                     Face::SemiBold,
                     10.8,
                     cx + 14.0,
                     res_y + 6.0,
+                    (cw - 82.0).max(60.0),
                     text_c,
                     tr("Real-Time 3D Resolution Scale (Zero-Lag)"),
                 );
@@ -3204,22 +3253,24 @@ impl TouchUi {
                     );
                 }
 
-                ui.text(
+                ui.text_clipped(
                     Face::SemiBold,
                     10.2,
                     cx,
                     body_y + 102.0,
+                    cw,
                     muted_c,
                     tr("FAST AIM, VIRTUAL MOUSE & CONTROLS"),
                 );
                 let sens_y = body_y + 118.0;
                 ui.rounded(cx, sens_y, cw, 50.0, 11.0, card_bg);
                 ui.border(cx, sens_y, cw, 50.0, 11.0, border_c);
-                ui.text(
+                ui.text_clipped(
                     Face::SemiBold,
                     10.8,
                     cx + 14.0,
                     sens_y + 6.0,
+                    (cw - 78.0).max(60.0),
                     text_c,
                     tr("Touch Look Sensitivity"),
                 );
@@ -3278,11 +3329,12 @@ impl TouchUi {
                 let spd_y = body_y + 284.0;
                 ui.rounded(cx, spd_y, cw, 50.0, 11.0, card_bg);
                 ui.border(cx, spd_y, cw, 50.0, 11.0, border_c);
-                ui.text(
+                ui.text_clipped(
                     Face::SemiBold,
                     10.8,
                     cx + 14.0,
                     spd_y + 6.0,
+                    (cw - 78.0).max(60.0),
                     text_c,
                     tr("Virtual Mouse Speed"),
                 );
@@ -3347,8 +3399,25 @@ impl TouchUi {
                     ui.border(rx, act_y, half_w, 44.0, 11.0, border_c);
                     ui.rounded(rx + 10.0, act_y + 9.0, 26.0, 26.0, 8.0, card_sel);
                     ui.icon(ic, rx + 15.0, act_y + 14.0, 16.0, accent_hi);
-                    ui.text(Face::SemiBold, 10.4, rx + 42.0, act_y + 6.0, text_c, title);
-                    ui.text(Face::Regular, 8.6, rx + 42.0, act_y + 23.0, muted_c, sub);
+                    let card_tw = (half_w - 50.0).max(40.0);
+                    ui.text_clipped(
+                        Face::SemiBold,
+                        10.4,
+                        rx + 42.0,
+                        act_y + 6.0,
+                        card_tw,
+                        text_c,
+                        title,
+                    );
+                    ui.text_clipped(
+                        Face::Regular,
+                        8.6,
+                        rx + 42.0,
+                        act_y + 23.0,
+                        card_tw,
+                        muted_c,
+                        sub,
+                    );
                 }
 
                 draw_toggle_row(
@@ -3370,7 +3439,15 @@ impl TouchUi {
             }
             1 => {
                 // 1. Control Mode Section
-                ui.text(Face::SemiBold, 10.2, cx, body_y, muted_c, tr("CONTROL MODE"));
+                ui.text_clipped(
+                    Face::SemiBold,
+                    10.2,
+                    cx,
+                    body_y,
+                    cw,
+                    muted_c,
+                    tr("CONTROL MODE"),
+                );
                 let mode_y = body_y + 18.0;
                 let half_w = (cw - 10.0) * 0.5;
                 let is_mcpe = settings.control_style == ControlStyle::Mcpe;
@@ -3413,16 +3490,34 @@ impl TouchUi {
                     if sel {
                         ui.rounded(rad_x + 3.5, rad_y + 3.5, 7.0, 7.0, 3.5, accent_hi);
                     }
-                    ui.text(Face::SemiBold, 11.0, rx + 31.0, mode_y + 7.0, text_c, title);
-                    ui.text(Face::Regular, 9.0, rx + 31.0, mode_y + 25.0, muted_c, sub);
+                    let mode_tw = (half_w - 40.0).max(40.0);
+                    ui.text_clipped(
+                        Face::SemiBold,
+                        11.0,
+                        rx + 31.0,
+                        mode_y + 7.0,
+                        mode_tw,
+                        text_c,
+                        title,
+                    );
+                    ui.text_clipped(
+                        Face::Regular,
+                        9.0,
+                        rx + 31.0,
+                        mode_y + 25.0,
+                        mode_tw,
+                        muted_c,
+                        sub,
+                    );
                 }
 
                 // 2. Dynamic System Controls Section
-                ui.text(
+                ui.text_clipped(
                     Face::SemiBold,
                     10.2,
                     cx,
                     body_y + 68.0,
+                    cw,
                     muted_c,
                     tr(settings.control_style.section_title()),
                 );
@@ -3449,8 +3544,25 @@ impl TouchUi {
                     ui.border(rx, act_y, half_w, 44.0, 11.0, border_c);
                     ui.rounded(rx + 10.0, act_y + 9.0, 26.0, 26.0, 8.0, card_sel);
                     ui.icon(ic, rx + 15.0, act_y + 14.0, 16.0, accent_hi);
-                    ui.text(Face::SemiBold, 10.6, rx + 42.0, act_y + 6.0, text_c, title);
-                    ui.text(Face::Regular, 8.8, rx + 42.0, act_y + 23.0, muted_c, sub);
+                    let act_tw = (half_w - 60.0).max(40.0);
+                    ui.text_clipped(
+                        Face::SemiBold,
+                        10.6,
+                        rx + 42.0,
+                        act_y + 6.0,
+                        act_tw,
+                        text_c,
+                        title,
+                    );
+                    ui.text_clipped(
+                        Face::Regular,
+                        8.8,
+                        rx + 42.0,
+                        act_y + 23.0,
+                        act_tw,
+                        muted_c,
+                        sub,
+                    );
                     ui.text(
                         Face::SemiBold,
                         13.0,
@@ -3462,22 +3574,24 @@ impl TouchUi {
                 }
 
                 // 3. Sensitivity Slider Card
-                ui.text(
+                ui.text_clipped(
                     Face::SemiBold,
                     10.2,
                     cx,
                     body_y + 132.0,
+                    cw,
                     muted_c,
                     tr("POINTER, CAMERA & AIM"),
                 );
                 let sens_y = body_y + 148.0;
                 ui.rounded(cx, sens_y, cw, 50.0, 11.0, card_bg);
                 ui.border(cx, sens_y, cw, 50.0, 11.0, border_c);
-                ui.text(
+                ui.text_clipped(
                     Face::SemiBold,
                     10.8,
                     cx + 14.0,
                     sens_y + 6.0,
+                    (cw - 78.0).max(60.0),
                     text_c,
                     tr("Touch Look Sensitivity"),
                 );
@@ -3560,11 +3674,12 @@ impl TouchUi {
                     None,
                 );
                 // Tab 2: Aiming, Camera & Virtual Mouse
-                ui.text(
+                ui.text_clipped(
                     Face::SemiBold,
                     10.2,
                     cx,
                     body_y,
+                    cw,
                     muted_c,
                     tr("AIMING, VIRTUAL MOUSE & GYROSCOPE"),
                 );
@@ -3608,11 +3723,12 @@ impl TouchUi {
                 let spd_y = body_y + 180.0;
                 ui.rounded(cx, spd_y, cw, 50.0, 11.0, card_bg);
                 ui.border(cx, spd_y, cw, 50.0, 11.0, border_c);
-                ui.text(
+                ui.text_clipped(
                     Face::SemiBold,
                     10.8,
                     cx + 14.0,
                     spd_y + 6.0,
+                    (cw - 78.0).max(60.0),
                     text_c,
                     tr("Virtual Mouse Speed"),
                 );
@@ -3669,11 +3785,12 @@ impl TouchUi {
                 let size_y = body_y + 238.0;
                 ui.rounded(cx, size_y, cw, 50.0, 11.0, card_bg);
                 ui.border(cx, size_y, cw, 50.0, 11.0, border_c);
-                ui.text(
+                ui.text_clipped(
                     Face::SemiBold,
                     10.8,
                     cx + 14.0,
                     size_y + 6.0,
+                    (cw - 78.0).max(60.0),
                     text_c,
                     tr("Pointer Size"),
                 );
@@ -3744,11 +3861,12 @@ impl TouchUi {
                 let gyro_y = body_y + 350.0;
                 ui.rounded(cx, gyro_y, cw, 50.0, 11.0, card_bg);
                 ui.border(cx, gyro_y, cw, 50.0, 11.0, border_c);
-                ui.text(
+                ui.text_clipped(
                     Face::SemiBold,
                     10.8,
                     cx + 14.0,
                     gyro_y + 6.0,
+                    (cw - 78.0).max(60.0),
                     text_c,
                     tr("Gyroscope Sensitivity"),
                 );
@@ -3824,11 +3942,12 @@ impl TouchUi {
                     None,
                 );
                 // Tab 3: Buttons & Layout Options
-                ui.text(
+                ui.text_clipped(
                     Face::SemiBold,
                     10.2,
                     cx,
                     body_y,
+                    cw,
                     muted_c,
                     tr("BUTTON SIZING, HANDEDNESS & BEHAVIOR"),
                 );
@@ -3836,11 +3955,12 @@ impl TouchUi {
                 let scale_y = body_y + 18.0;
                 ui.rounded(cx, scale_y, cw, 50.0, 11.0, card_bg);
                 ui.border(cx, scale_y, cw, 50.0, 11.0, border_c);
-                ui.text(
+                ui.text_clipped(
                     Face::SemiBold,
                     10.8,
                     cx + 14.0,
                     scale_y + 6.0,
+                    (cw - 78.0).max(60.0),
                     text_c,
                     tr("Global Button Scale"),
                 );
@@ -3912,11 +4032,12 @@ impl TouchUi {
             }
             _ => {
                 // Tab 3: Advanced & Quick Actions
-                ui.text(
+                ui.text_clipped(
                     Face::SemiBold,
                     10.2,
                     cx,
                     body_y,
+                    cw,
                     muted_c,
                     tr("FEEDBACK, GAMEPLAY & SHORTCUTS"),
                 );
@@ -3974,11 +4095,12 @@ impl TouchUi {
                     None,
                     None,
                 );
-                ui.text(
+                ui.text_clipped(
                     Face::SemiBold,
                     10.0,
                     cx,
                     body_y + 182.0,
+                    cw,
                     muted_c,
                     tr("QUICK DESKTOP KEYS & CUSTOM INPUT"),
                 );
@@ -4003,19 +4125,22 @@ impl TouchUi {
                 ui.rounded(cx, send_y, cw, 40.0, 10.0, card_sel);
                 ui.border(cx, send_y, cw, 40.0, 10.0, accent);
                 ui.icon(Icon::Gamepad, cx + 12.0, send_y + 11.0, 18.0, accent_hi);
-                ui.text(
+                let send_tw = (cw - 62.0).max(60.0);
+                ui.text_clipped(
                     Face::SemiBold,
                     10.8,
                     cx + 38.0,
                     send_y + 5.0,
+                    send_tw,
                     text_c,
                     tr("Send Custom Input (Keyboard / Mouse / Action)"),
                 );
-                ui.text(
+                ui.text_clipped(
                     Face::Regular,
                     8.8,
                     cx + 38.0,
                     send_y + 21.0,
+                    send_tw,
                     muted_c,
                     tr("Open 104-key PC keyboard, mouse buttons, scroll wheel & actions"),
                 );
@@ -4080,22 +4205,25 @@ impl TouchUi {
             let mdy = (h - mdh) * 0.5;
             ui.rounded(mdx, mdy, mdw, mdh, 18.0, surface_bg);
             ui.stroke_rounded(mdx, mdy, mdw, mdh, 18.0, 1.5, accent);
-            ui.text(
+            let modal_hdr_w = (mdw - 102.0).max(60.0);
+            ui.text_clipped(
                 Face::SemiBold,
                 13.0,
                 mdx + 16.0,
                 mdy + 10.0,
+                modal_hdr_w,
                 text_c,
                 &trf(
                     "{style} — Control Presets",
                     &[("style", tr(settings.control_style.label()))],
                 ),
             );
-            ui.text(
+            ui.text_clipped(
                 Face::Regular,
                 9.2,
                 mdx + 16.0,
                 mdy + 27.0,
+                modal_hdr_w,
                 muted_c,
                 &trf(
                     "Independent presets stored in controls/{dir}/",
@@ -4162,19 +4290,24 @@ impl TouchUi {
                 } else {
                     tr(&preset.name).to_owned()
                 };
-                ui.text(
+                let preset_tw = (row_r[2]
+                    - if preset.is_default { 108.0 } else { 180.0 })
+                .max(60.0);
+                ui.text_clipped(
                     Face::SemiBold,
                     11.0,
                     row_r[0] + 34.0,
                     ry + 6.0,
+                    preset_tw,
                     text_c,
                     &title,
                 );
-                ui.text(
+                ui.text_clipped(
                     Face::Regular,
                     9.0,
                     row_r[0] + 34.0,
                     ry + 24.0,
+                    preset_tw,
                     muted_c,
                     tr(&preset.description),
                 );
@@ -4229,11 +4362,12 @@ impl TouchUi {
                     14.0,
                     accent_hi,
                 );
-                ui.text(
+                ui.text_clipped(
                     Face::SemiBold,
                     9.8,
                     copy_r[0] + 24.0,
                     copy_r[1] + 7.0,
+                    (copy_r[2] - 28.0).max(20.0),
                     text_c,
                     tr("Copy"),
                 );
@@ -4249,11 +4383,12 @@ impl TouchUi {
             let mdy = (h - mdh) * 0.5;
             ui.rounded(mdx, mdy, mdw, mdh, 18.0, surface_bg);
             ui.stroke_rounded(mdx, mdy, mdw, mdh, 18.0, 1.6, accent);
-            ui.text(
+            ui.text_clipped(
                 Face::SemiBold,
                 13.0,
                 mdx + 14.0,
                 mdy + 10.0,
+                (mdw - 98.0).max(60.0),
                 text_c,
                 if dlg.is_copy {
                     tr("Copy Preset Layout — Enter Name & Description")
@@ -4742,11 +4877,12 @@ pub fn draw_hud_editor(
                 12.0,
                 rgba(154, 123, 255, 75),
             );
-            ui.text(
+            ui.text_clipped(
                 Face::Medium,
                 10.0,
                 zx + 10.0,
                 zy + 8.0,
+                (zw - 20.0).max(40.0),
                 accent,
                 &trf(
                     "Joystick Active Zone: {zone}",
@@ -5077,27 +5213,31 @@ pub fn draw_hud_editor(
         let dy = (h - dh) * 0.5;
         ui.rounded(dx, dy, dw, dh, 18.0, bg_card);
         ui.stroke_rounded(dx, dy, dw, dh, 18.0, 1.6, accent);
-        ui.text(
+        let confirm_tw = (dw - 36.0).max(80.0);
+        ui.text_clipped(
             Face::SemiBold,
             14.0,
             dx + 18.0,
             dy + 16.0,
+            confirm_tw,
             text_c,
             tr("Unsaved Layout Changes"),
         );
-        ui.text(
+        ui.text_clipped(
             Face::Regular,
             10.5,
             dx + 18.0,
             dy + 42.0,
+            confirm_tw,
             muted_c,
             tr("You have modified your control layout in this session."),
         );
-        ui.text(
+        ui.text_clipped(
             Face::Regular,
             10.0,
             dx + 18.0,
             dy + 60.0,
+            confirm_tw,
             muted_c,
             tr("Save your changes before leaving, or go back without saving?"),
         );
@@ -5334,15 +5474,16 @@ pub fn draw_hud_editor(
             match ed.props_tab {
                 0 => {
                     // Section Header + Right Style Selector Pill
-                    ui.text(
+                    let st_pill_w = 216.0f32.min(ww * 0.46);
+                    ui.text_clipped(
                         Face::SemiBold,
                         9.6,
                         wx + 12.0,
                         body_y + 3.0,
+                        (ww - st_pill_w - 30.0).max(60.0),
                         st_text,
                         tr("STICK KNOB DIMENSIONS & STROKE"),
                     );
-                    let st_pill_w = 216.0f32.min(ww * 0.46);
                     let st_pill_r = [wx + ww - st_pill_w - 12.0, body_y - 2.0, st_pill_w, 24.0];
                     ui.rounded(
                         st_pill_r[0],
@@ -5448,11 +5589,12 @@ pub fn draw_hud_editor(
                     let sw_card_h = (box_y + box_h - sw_y - 10.0).clamp(48.0, 62.0);
                     ui.rounded(wx + 12.0, sw_y, ww - 24.0, sw_card_h, 12.0, st_card);
                     ui.border(wx + 12.0, sw_y, ww - 24.0, sw_card_h, 12.0, st_border);
-                    ui.text(
+                    ui.text_clipped(
                         Face::SemiBold,
                         8.8,
                         wx + 22.0,
                         sw_y + 6.0,
+                        (ww - 44.0).max(60.0),
                         st_muted,
                         tr("STICK COLOR"),
                     );
@@ -5499,15 +5641,16 @@ pub fn draw_hud_editor(
                 }
                 1 => {
                     // Joystick Tab 1: Analog Base Ring Geometry, Mode & Base Palette
-                    ui.text(
+                    let mode_pill_w = 186.0f32.min(ww * 0.42);
+                    ui.text_clipped(
                         Face::SemiBold,
                         9.6,
                         wx + 12.0,
                         body_y + 3.0,
+                        (ww - mode_pill_w - 30.0).max(60.0),
                         st_text,
                         tr("ANALOG BASE RING GEOMETRY & INPUT MODE"),
                     );
-                    let mode_pill_w = 186.0f32.min(ww * 0.42);
                     let mode_pill_r = [
                         wx + ww - mode_pill_w - 12.0,
                         body_y - 2.0,
@@ -5600,11 +5743,12 @@ pub fn draw_hud_editor(
                     let sw_card_h = (box_y + box_h - sw_y - 10.0).clamp(48.0, 62.0);
                     ui.rounded(wx + 12.0, sw_y, ww - 24.0, sw_card_h, 12.0, st_card);
                     ui.border(wx + 12.0, sw_y, ww - 24.0, sw_card_h, 12.0, st_border);
-                    ui.text(
+                    ui.text_clipped(
                         Face::SemiBold,
                         8.8,
                         wx + 22.0,
                         sw_y + 6.0,
+                        (ww - 44.0).max(60.0),
                         st_muted,
                         tr("BASE COLOR"),
                     );
@@ -5651,11 +5795,12 @@ pub fn draw_hud_editor(
                 }
                 _ => {
                     // Joystick Tab 2: Active Zone, Footprint Size & Visibility Rules
-                    ui.text(
+                    ui.text_clipped(
                         Face::SemiBold,
                         9.6,
                         wx + 12.0,
                         body_y + 3.0,
+                        (ww - 24.0).max(60.0),
                         st_text,
                         tr("ACTIVE TOUCH ZONE & VISIBILITY RULES"),
                     );
@@ -5713,12 +5858,14 @@ pub fn draw_hud_editor(
                             st_border
                         },
                     );
+                    let cb_max = (third - 36.0).max(20.0);
+                    let vis_g = ui.fit_text(Face::Medium, 12.5, tr("Visible in Game"), cb_max);
                     ui.m3_checkbox(
                         wx + 18.0,
                         y6 + 8.0,
                         18.0,
                         p_move.visible_in_game,
-                        tr("Visible in Game"),
+                        &vis_g,
                     );
 
                     let vm_x = wx + 12.0 + third + 4.0;
@@ -5746,12 +5893,13 @@ pub fn draw_hud_editor(
                             st_border
                         },
                     );
+                    let vis_m = ui.fit_text(Face::Medium, 12.5, tr("Visible in Menu"), cb_max);
                     ui.m3_checkbox(
                         vm_x + 6.0,
                         y6 + 8.0,
                         18.0,
                         p_move.visible_in_menu,
-                        tr("Visible in Menu"),
+                        &vis_m,
                     );
 
                     let pv_x = wx + 12.0 + (third + 4.0) * 2.0;
@@ -5792,17 +5940,18 @@ pub fn draw_hud_editor(
             match ed.props_tab {
                 0 => {
                     // Button Tab 0: Studio Style Header + 3 Cards (Transparency, Hint Text, Icon Badge) + Right Live Preview + Bottom Color Swatch Bar
-                    ui.text(
+                    let st_pill_w = 216.0f32.min(ww * 0.46);
+                    ui.text_clipped(
                         Face::SemiBold,
                         9.6,
                         wx + 12.0,
                         body_y + 3.0,
+                        (ww - st_pill_w - 30.0).max(60.0),
                         st_text,
                         tr("BUTTON STYLE, ICON BADGE & OPACITY"),
                     );
                     let is_goy =
                         tc.settings.control_style == ControlStyle::GoyControl || p.use_goy_style;
-                    let st_pill_w = 216.0f32.min(ww * 0.46);
                     let st_pill_r = [wx + ww - st_pill_w - 12.0, body_y - 2.0, st_pill_w, 24.0];
                     ui.rounded(
                         st_pill_r[0],
@@ -5908,11 +6057,12 @@ pub fn draw_hud_editor(
                     let sw_card_h = (box_y + box_h - sw_y - 10.0).clamp(48.0, 62.0);
                     ui.rounded(wx + 12.0, sw_y, ww - 24.0, sw_card_h, 12.0, st_card);
                     ui.border(wx + 12.0, sw_y, ww - 24.0, sw_card_h, 12.0, st_border);
-                    ui.text(
+                    ui.text_clipped(
                         Face::SemiBold,
                         8.8,
                         wx + 22.0,
                         sw_y + 6.0,
+                        (ww - 44.0).max(60.0),
                         st_muted,
                         tr("BUTTON COLOR"),
                     );
@@ -5988,15 +6138,16 @@ pub fn draw_hud_editor(
                 }
                 1 => {
                     // Button Tab 1: Shape, Stroke, Roundness & Aspect Ratios + Live Preview + Stroke Color Swatches
-                    ui.text(
+                    let sh_pill_w = 192.0f32.min(ww * 0.44);
+                    ui.text_clipped(
                         Face::SemiBold,
                         9.6,
                         wx + 12.0,
                         body_y + 3.0,
+                        (ww - sh_pill_w - 30.0).max(60.0),
                         st_text,
                         tr("SHAPE GEOMETRY, STROKE & ASPECT RATIO"),
                     );
-                    let sh_pill_w = 192.0f32.min(ww * 0.44);
                     let sh_pill_r = [wx + ww - sh_pill_w - 12.0, body_y - 2.0, sh_pill_w, 24.0];
                     ui.rounded(
                         sh_pill_r[0],
@@ -6130,11 +6281,12 @@ pub fn draw_hud_editor(
                     let sw_card_h = (box_y + box_h - sw_y - 10.0).clamp(48.0, 62.0);
                     ui.rounded(wx + 12.0, sw_y, ww - 24.0, sw_card_h, 12.0, st_card);
                     ui.border(wx + 12.0, sw_y, ww - 24.0, sw_card_h, 12.0, st_border);
-                    ui.text(
+                    ui.text_clipped(
                         Face::SemiBold,
                         8.8,
                         wx + 22.0,
                         sw_y + 6.0,
+                        (ww - 44.0).max(60.0),
                         st_muted,
                         tr("STROKE COLOR"),
                     );
@@ -6416,13 +6568,9 @@ pub fn draw_hud_editor(
                             st_border
                         },
                     );
-                    ui.m3_checkbox(
-                        wx + 18.0,
-                        vy + 5.0,
-                        18.0,
-                        p.visible_in_game,
-                        tr("Visible in Game"),
-                    );
+                    let cb_max = (third - 36.0).max(20.0);
+                    let vis_g = ui.fit_text(Face::Medium, 12.5, tr("Visible in Game"), cb_max);
+                    ui.m3_checkbox(wx + 18.0, vy + 5.0, 18.0, p.visible_in_game, &vis_g);
 
                     let vm_x = wx + 12.0 + third + 4.0;
                     ui.rounded(
@@ -6449,13 +6597,8 @@ pub fn draw_hud_editor(
                             st_border
                         },
                     );
-                    ui.m3_checkbox(
-                        vm_x + 6.0,
-                        vy + 5.0,
-                        18.0,
-                        p.visible_in_menu,
-                        tr("Visible in Menu"),
-                    );
+                    let vis_m = ui.fit_text(Face::Medium, 12.5, tr("Visible in Menu"), cb_max);
+                    ui.m3_checkbox(vm_x + 6.0, vy + 5.0, 18.0, p.visible_in_menu, &vis_m);
 
                     let pv_x = wx + 12.0 + (third + 4.0) * 2.0;
                     ui.rounded(pv_x, vy, third, 28.0, 10.0, st_cyan_soft);
@@ -6484,11 +6627,12 @@ pub fn draw_hud_editor(
         ui.rounded(dx, dy, dw, dh, 18.0, bg_card);
         ui.border(dx, dy, dw, dh, 18.0, accent);
 
-        ui.text(
+        ui.text_clipped(
             Face::SemiBold,
             13.0,
             dx + 14.0,
             dy + 10.0,
+            (dw - 186.0).max(60.0),
             text_c,
             &trf(
                 "Save {style} Layout — {preset}",
@@ -6566,11 +6710,13 @@ pub fn draw_hud_editor(
             10.0,
             if is_def { border_c } else { accent },
         );
-        ui.text(
+        let opt_a_tw = (opt_a_r[2] - 116.0).max(60.0);
+        ui.text_clipped(
             Face::SemiBold,
             10.5,
             opt_a_r[0] + 10.0,
             opt_a_r[1] + 6.0,
+            opt_a_tw,
             if is_def { muted_c } else { text_c },
             if is_def {
                 tr("Option A: Replace existing preset (Protected)")
@@ -6589,11 +6735,12 @@ pub fn draw_hud_editor(
                 ],
             )
         };
-        ui.text(
+        ui.text_clipped(
             Face::Regular,
             9.0,
             opt_a_r[0] + 10.0,
             opt_a_r[1] + 23.0,
+            opt_a_tw,
             muted_c,
             &opt_a_sub,
         );
@@ -6619,11 +6766,12 @@ pub fn draw_hud_editor(
         );
 
         // Option B: Create a new preset as...
-        ui.text(
+        ui.text_clipped(
             Face::SemiBold,
             9.5,
             dx + 14.0,
             dy + 86.0,
+            (dw - 28.0).max(60.0),
             accent,
             tr("OPTION B: CREATE A NEW PRESET AS..."),
         );
@@ -6703,11 +6851,12 @@ pub fn draw_hud_editor(
             18.0,
             accent,
         );
-        ui.text(
+        ui.text_clipped(
             Face::SemiBold,
             13.0,
             dx + 44.0,
             dy + 13.0,
+            (dw - 128.0).max(60.0),
             text_c,
             &trf(
                 "{style} Editor — Preset: {preset}",
@@ -6738,11 +6887,12 @@ pub fn draw_hud_editor(
         ui.centered_fit(Face::SemiBold, 10.5, resume_r, accent, tr("Resume"));
 
         // Row 1: Save Workflow & Reset to Default for Active System
-        ui.text(
+        ui.text_clipped(
             Face::SemiBold,
             9.5,
             dx + 14.0,
             dy + 42.0,
+            (dw - 28.0).max(60.0),
             accent,
             &trf(
                 "1. {section} PRESET ACTIONS (STORAGE: controls/{dir}/)",
@@ -6784,11 +6934,12 @@ pub fn draw_hud_editor(
         }
 
         // Row 2: Presets belonging to this control system ONLY
-        ui.text(
+        ui.text_clipped(
             Face::SemiBold,
             9.5,
             dx + 14.0,
             ey + 36.0,
+            (dw - 28.0).max(60.0),
             accent,
             &trf(
                 "2. LOAD {style} PRESET",
@@ -6831,11 +6982,12 @@ pub fn draw_hud_editor(
         }
 
         // Row 3: Global Editor & Movement Options
-        ui.text(
+        ui.text_clipped(
             Face::SemiBold,
             9.5,
             dx + 14.0,
             py + 36.0,
+            (dw - 28.0).max(60.0),
             accent,
             tr("3. MOVEMENT, JOYSTICK AREA & GRID SNAP"),
         );

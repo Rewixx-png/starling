@@ -449,6 +449,7 @@
   "starling.native.list.custom_danger": "Сборка использует сторонний сервер: %s. Мы не несём за него ответственности.",
   "starling.native.chosen.custom_danger": "Эта сборка получена с %s, а не с сервера Starling.",
   "starling.native.compiling_time": "Сборка: %s:%s",
+  "starling.native.store.builtin_only": "%s уже встроен в Starling — сборка не требуется. Удалите лишний файл .smod из папки sunrise-mods и включите встроенный мод в разделе «Моды».",
   "starling.native.store.no_build": "В хранилище модов пока нет библиотек для этой сборки Starling (%s, %s). Попробуйте позже.",
   "starling.native.store.no_builds_yet": "В хранилище модов пока нет сборок. Попробуйте позже.",
   "starling.native.store.no_mods": "Нет включённых нативных модов для сборки.",

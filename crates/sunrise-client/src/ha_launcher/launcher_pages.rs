@@ -515,11 +515,12 @@ fn toggle(
     action: Action,
 ) {
     let [x, y, w, h] = rect;
-    ui.text(
+    ui.text_clipped(
         Face::Medium,
         13.5,
         x,
         y + (h - 20.0) * 0.5,
+        (w - 58.0).max(20.0),
         if on { my3_accent() } else { my3_muted() },
         if on { tr("Enabled") } else { tr("Off") },
     );
@@ -1232,7 +1233,13 @@ impl Launcher {
             .push(([pill_x, pill_y, pill_w, pill_h], Action::Account));
 
         // ---- Left Vertical Navigation Rail + Smooth Gliding Active Pill ----
-        let sidebar_w = if w < 560.0 { 136.0 } else { 184.0 };
+        let sidebar_w = if w < 420.0 {
+            148.0
+        } else if w < 560.0 {
+            160.0
+        } else {
+            192.0
+        };
         ui.rounded(
             sidebar_w,
             56.0,
@@ -1286,12 +1293,12 @@ impl Launcher {
                 17.0,
                 fg,
             );
-            let label = ui.fit_text(Face::Medium, 13.5, page.name(), nw - 42.0);
+            let label = ui.fit_text(Face::Medium, 13.0, page.name(), nw - 44.0);
             ui.text(
                 Face::Medium,
-                13.5,
+                13.0,
                 nx + 39.0,
-                ny + (nav_h - 19.0) * 0.5,
+                ny + (nav_h - 18.0) * 0.5,
                 fg,
                 &label,
             );
@@ -1453,11 +1460,13 @@ impl Launcher {
                 ui.rounded(content_x, card_y, content_w, card_h, 20.0, my3_surface());
                 ui.border(content_x, card_y, content_w, card_h, 20.0, my3_border());
 
-                ui.text(
+                let card_text_w = (content_w - 44.0).max(80.0);
+                ui.text_clipped(
                     Face::SemiBold,
                     23.0,
                     content_x + 22.0,
                     card_y + 18.0,
+                    card_text_w,
                     my3_text(),
                     if installed {
                         tr("Ready to play")
@@ -1467,20 +1476,42 @@ impl Launcher {
                         tr("Your Java worlds, on Android")
                     },
                 );
-                ui.text(
-                    Face::Regular,
-                    14.0,
-                    content_x + 22.0,
-                    card_y + 52.0,
-                    my3_muted(),
-                    &trf(
-                        "Minecraft 26.3 • Profile {n} • {renderer}",
-                        &[
-                            ("n", &(self.catalog.config.profile + 1).to_string()),
-                            ("renderer", self.catalog.config.renderer.label()),
-                        ],
-                    ),
+                let profile_num = (self.catalog.config.profile + 1).to_string();
+                let renderer_label = self.catalog.config.renderer.label();
+                let play_sub = trf(
+                    "Minecraft 26.3 • Profile {n} • {renderer}",
+                    &[("n", &profile_num), ("renderer", renderer_label)],
                 );
+                if ui.measure(Face::Regular, 14.0, &play_sub) <= card_text_w {
+                    ui.text(
+                        Face::Regular,
+                        14.0,
+                        content_x + 22.0,
+                        card_y + 52.0,
+                        my3_muted(),
+                        &play_sub,
+                    );
+                } else {
+                    let line1 = trf("Minecraft 26.3 • Profile {n}", &[("n", &profile_num)]);
+                    ui.text_clipped(
+                        Face::Regular,
+                        14.0,
+                        content_x + 22.0,
+                        card_y + 52.0,
+                        card_text_w,
+                        my3_muted(),
+                        &line1,
+                    );
+                    ui.text_clipped(
+                        Face::Regular,
+                        13.5,
+                        content_x + 22.0,
+                        card_y + 74.0,
+                        card_text_w,
+                        my3_muted(),
+                        renderer_label,
+                    );
+                }
 
                 let btn_y = (h - 92.0).max(card_y + card_h + 12.0);
                 let play_w = content_w.min(256.0);
@@ -1550,11 +1581,17 @@ impl Launcher {
             self.catalog.scroll = self.catalog.scroll.min(self.wardrobe.view[2]);
         } else if page.is_catalog() {
             let header_y = 62.0 + slide_y;
-            ui.text(
+            let header_max = if page == Page::Shaders {
+                (content_w - 220.0).max(60.0)
+            } else {
+                content_w
+            };
+            ui.text_clipped(
                 Face::SemiBold,
                 19.0,
                 content_x,
                 header_y,
+                header_max,
                 my3_text(),
                 if page == Page::Mods {
                     tr("Mods")
@@ -1775,11 +1812,12 @@ impl Launcher {
                     my3_muted(),
                     &summary,
                 );
-                ui.text(
+                ui.text_clipped(
                     Face::Medium,
                     11.0,
                     content_x + 64.0,
                     y + 45.0,
+                    text_max,
                     my3_accent(),
                     tr("Sunrise Built-in • Tap for versions, Modrinth info & screenshots"),
                 );
@@ -1914,11 +1952,12 @@ impl Launcher {
                         15.0,
                         my3_accent(),
                     );
-                    ui.text(
+                    ui.text_clipped(
                         Face::Medium,
                         13.0,
                         btn_rect[0] + 28.0,
                         btn_rect[1] + 9.0,
+                        (btn_rect[2] - 34.0).max(20.0),
                         my3_text(),
                         &state,
                     );
@@ -2067,27 +2106,31 @@ impl Launcher {
             let y = (h - 176.0) * 0.5;
             ui.rounded(x, y, width, 176.0, 20.0, my3_surface());
             ui.border(x, y, width, 176.0, 20.0, my3_border());
-            ui.text(
+            let modal_text_w = (width - 44.0).max(80.0);
+            ui.text_clipped(
                 Face::SemiBold,
                 20.0,
                 x + 22.0,
                 y + 21.0,
+                modal_text_w,
                 my3_text(),
                 tr("Set up Starling"),
             );
-            ui.text(
+            ui.text_clipped(
                 Face::Regular,
                 14.0,
                 x + 22.0,
                 y + 56.0,
+                modal_text_w,
                 my3_muted(),
                 tr("What should open after setup?"),
             );
-            ui.text(
+            ui.text_clipped(
                 Face::Regular,
                 13.0,
                 x + 22.0,
                 y + 81.0,
+                modal_text_w,
                 my3_muted(),
                 tr("Change this later in Settings > Launcher."),
             );
@@ -2137,11 +2180,12 @@ impl Launcher {
             let y = (h - 160.0) * 0.5 + (1.0 - modal_t) * 8.0;
             ui.rounded(x, y, width, 160.0, 20.0, my3_surface());
             ui.border(x, y, width, 160.0, 20.0, my3_border());
-            ui.text(
+            ui.text_clipped(
                 Face::SemiBold,
                 20.0,
                 x + 22.0,
                 y + 24.0,
+                (width - 44.0).max(80.0),
                 my3_text(),
                 tr("Exit Starling?"),
             );
@@ -2249,11 +2293,14 @@ impl Launcher {
         use crate::ha_launcher::client::content_files::Kind;
 
         let header_y = 60.0 + slide_y;
-        ui.text(
+        // Top right segmented sub-tab switcher (Library vs File Manager)
+        let tab_w = if compact { 104.0 } else { 126.0 };
+        ui.text_clipped(
             Face::SemiBold,
             19.0,
             content_x,
             header_y + 2.0,
+            (content_w - tab_w * 2.0 - 18.0).max(60.0),
             my3_text(),
             if self.catalog.installed_sub_tab == InstalledSubTab::Library {
                 tr("Content Library")
@@ -2261,9 +2308,6 @@ impl Launcher {
                 tr("Profile File Manager")
             },
         );
-
-        // Top right segmented sub-tab switcher (Library vs File Manager)
-        let tab_w = if compact { 104.0 } else { 126.0 };
         let lib_rect = [
             content_x + content_w - tab_w * 2.0 - 6.0,
             header_y - 1.0,
@@ -2403,11 +2447,12 @@ impl Launcher {
                     22.0,
                     my3_accent(),
                 );
-                ui.text(
+                ui.text_clipped(
                     Face::SemiBold,
                     16.0,
                     content_x + 74.0,
                     top + 18.0,
+                    (content_w - 92.0).max(80.0),
                     my3_text(),
                     if self.catalog.local.is_empty() {
                         tr("No local add-ons installed yet")
@@ -2808,11 +2853,12 @@ impl Launcher {
                 24.0,
                 my3_accent(),
             );
-            ui.text(
+            ui.text_clipped(
                 Face::SemiBold,
                 15.0,
                 content_x + 54.0,
                 top + 18.0,
+                (content_w - 72.0).max(80.0),
                 my3_text(),
                 tr("This folder is empty"),
             );
@@ -3037,11 +3083,12 @@ impl Launcher {
                         &[("count", &paths.len().to_string())],
                     )
                 };
-                ui.text(
+                ui.text_clipped(
                     Face::SemiBold,
                     18.0,
                     mx + 50.0,
                     my + 18.0,
+                    (mw - 70.0).max(80.0),
                     my3_text(),
                     &title,
                 );
@@ -3090,11 +3137,12 @@ impl Launcher {
                 }
                 ui.rounded(mx, my, mw, mh, 20.0, my3_surface());
                 ui.border(mx, my, mw, mh, 20.0, my3_border());
-                ui.text(
+                ui.text_clipped(
                     Face::SemiBold,
                     18.0,
                     mx + 20.0,
                     my + 16.0,
+                    (mw - 40.0).max(80.0),
                     my3_text(),
                     tr("Rename File or Folder"),
                 );
@@ -3147,11 +3195,12 @@ impl Launcher {
                 }
                 ui.rounded(mx, my, mw, mh, 20.0, my3_surface());
                 ui.border(mx, my, mw, mh, 20.0, my3_border());
-                ui.text(
+                ui.text_clipped(
                     Face::SemiBold,
                     18.0,
                     mx + 20.0,
                     my + 16.0,
+                    (mw - 40.0).max(80.0),
                     my3_text(),
                     tr("Create New Folder"),
                 );
@@ -3658,19 +3707,21 @@ impl Launcher {
         // Header icon & title
         ui.rounded(mx + 18.0, my + 14.0, 36.0, 36.0, 11.0, my3_accent_soft());
         ui.icon(Icon::Terminal, mx + 27.0, my + 23.0, 18.0, my3_accent());
-        ui.text(
+        ui.text_clipped(
             Face::SemiBold,
             17.0,
             mx + 64.0,
             my + 13.0,
+            (mw - 82.0).max(80.0),
             my3_text(),
             tr("Diagnostics & Runtime Health Summary"),
         );
-        ui.text(
+        ui.text_clipped(
             Face::Regular,
             11.5,
             mx + 64.0,
             my + 33.0,
+            (mw - 82.0).max(80.0),
             my3_muted(),
             tr("Live renderer pipeline, profile state, error log & telemetry status"),
         );
@@ -3739,11 +3790,12 @@ impl Launcher {
             let _ = r_idx;
             ui.rounded(x_off, y_pos, half_w, 46.0, 12.0, my3_card_bg());
             ui.border(x_off, y_pos, half_w, 46.0, 12.0, my3_card_border());
-            ui.text(
+            ui.text_clipped(
                 Face::SemiBold,
                 9.5,
                 x_off + 10.0,
                 y_pos + 6.0,
+                (half_w - 20.0).max(40.0),
                 my3_accent(),
                 title,
             );
@@ -3772,11 +3824,12 @@ impl Launcher {
                 tr("None — last session exited cleanly with zero unhandled errors.").into()
             });
 
-        ui.text(
+        ui.text_clipped(
             Face::SemiBold,
             10.0,
             gx + 12.0,
             log_y + 6.0,
+            (gw - 24.0).max(60.0),
             my3_accent(),
             tr("DIAGNOSTICS SUMMARY & LAST HANDLED ERROR"),
         );
@@ -4488,11 +4541,12 @@ impl Launcher {
                 cy += 50.0;
 
                 // 3. Preset Themes Grid (8 Presets: 2 rows x 4 columns on wide, or 4 rows x 2 columns on compact)
-                ui.text(
+                ui.text_clipped(
                     Face::SemiBold,
                     12.5,
                     content_x,
                     cy,
+                    content_w,
                     my3_accent(),
                     tr("PRESET THEMES"),
                 );
@@ -4584,11 +4638,12 @@ impl Launcher {
                 cy += p_rows as f32 * (p_h + p_gap) + 8.0;
 
                 // 4. Custom Accent Color Swatches + Hex Input
-                ui.text(
+                ui.text_clipped(
                     Face::SemiBold,
                     12.5,
                     content_x,
                     cy,
+                    content_w,
                     my3_accent(),
                     tr("CUSTOM ACCENT COLOR"),
                 );
@@ -4642,11 +4697,12 @@ impl Launcher {
                 cy += 62.0;
 
                 // 5. Custom Background & Surface Colors
-                ui.text(
+                ui.text_clipped(
                     Face::SemiBold,
                     12.5,
                     content_x,
                     cy,
+                    content_w,
                     my3_accent(),
                     tr("CUSTOM SOLID BACKGROUND & SURFACE COLORS"),
                 );
@@ -4718,11 +4774,12 @@ impl Launcher {
                 cy += 62.0;
 
                 // 6. Custom Gradient Direction & Color Stops
-                ui.text(
+                ui.text_clipped(
                     Face::SemiBold,
                     12.5,
                     content_x,
                     cy,
+                    content_w,
                     my3_accent(),
                     tr("CUSTOM GRADIENT DIRECTION & COLOR STOPS"),
                 );

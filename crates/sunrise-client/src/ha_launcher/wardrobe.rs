@@ -602,11 +602,12 @@ impl Wardrobe {
         let wide = w >= 580.0;
 
         // 1. Header & Segmented Skins / Capes Switcher
-        ui.text(
+        ui.text_clipped(
             Face::SemiBold,
             19.0,
             x,
             top,
+            w,
             theme.text_primary,
             tr("Skins & Capes Studio"),
         );
@@ -1025,11 +1026,12 @@ impl Wardrobe {
                 theme.text_primary,
                 &t_fit,
             );
-            ui.text(
+            ui.text_clipped(
                 Face::Regular,
                 9.5,
                 r[0] + 44.0,
                 r[1] + 23.0,
+                max_tw,
                 if is_selected {
                     theme.accent
                 } else {
@@ -1128,11 +1130,12 @@ impl Wardrobe {
             if row >= list_start - 4.0 && row + 64.0 <= bottom + 8.0 {
                 ui.rounded(lx, row, lw, 60.0, 12.0, theme.surface_dim);
                 ui.border(lx, row, lw, 60.0, 12.0, theme.border);
-                ui.text(
+                ui.text_clipped(
                     Face::SemiBold,
                     12.0,
                     lx + 14.0,
                     row + 10.0,
+                    (lw - 28.0).max(60.0),
                     theme.text_primary,
                     if self.capes {
                         tr("No custom capes in your gallery yet")

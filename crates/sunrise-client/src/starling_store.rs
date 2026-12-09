@@ -299,7 +299,15 @@ pub fn whole_game_only(index: &Index) -> BTreeSet<String> {
 /// network: the catalogs then list every mod, as before.
 pub fn catalog_hidden() -> &'static BTreeSet<String> {
     static HIDDEN: std::sync::OnceLock<BTreeSet<String>> = std::sync::OnceLock::new();
-    HIDDEN.get_or_init(|| own_index().map(whole_game_only).unwrap_or_default())
+    HIDDEN.get_or_init(|| {
+        let mut hidden = own_index().map(whole_game_only).unwrap_or_default();
+        // Built-in native mods already ship inside the APK (`android_lib.rs::BUILTINS`):
+        // offering external `.smod` downloads for them ends in E0464 duplicate dylib errors.
+        for id in ["jei", "sunrise_inventory", "sunrise_controllers"] {
+            hidden.insert(id.to_owned());
+        }
+        hidden
+    })
 }
 
 /// This APK's own build's index (`mods-<build>/index.json`), read from GitHub once. None for a

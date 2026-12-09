@@ -647,6 +647,8 @@ const STORE_LIBS: &str = "store-libs";
 const PACKAGES: &str = "sunrise-native-mods";
 /// What the store says of a mod the per-mod route can't build (scripts/mod_lib.py).
 const WHOLE_GAME: &str = "whole-game Compile";
+/// Built-in native mods already compiled into the APK (`android_lib.rs::BUILTINS`).
+const BUILTIN_NATIVE_MODS: &[&str] = &["jei", "sunrise_inventory", "sunrise_controllers"];
 
 fn native_libs() -> PathBuf {
     sunrise_client::logging::private_home().join(NATIVE_LIBS)
@@ -759,7 +761,42 @@ fn compile_from_store(
             "This Starling doesn't say its build, so the mod store can't serve it.".into(),
         ));
     };
-    let StoreWanted { mods: wanted, old } = store_wanted()?;
+    let StoreWanted {
+        mods: mut wanted,
+        old,
+    } = store_wanted()?;
+    let mut builtins_in_folder: Vec<String> = Vec::new();
+    wanted.retain(|(_, w)| {
+        if BUILTIN_NATIVE_MODS.contains(&w.id.as_str()) {
+            builtins_in_folder.push(w.id.clone());
+            false
+        } else {
+            true
+        }
+    });
+    if wanted.is_empty() && old.is_empty() && !builtins_in_folder.is_empty() {
+        let names = builtins_in_folder
+            .iter()
+            .map(|id| match id.as_str() {
+                "jei" => "JEI",
+                "sunrise_inventory" => "Sunrise Inventory",
+                "sunrise_controllers" => "Sunrise Controllers",
+                other => other,
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Ok(FromStore::NotHere(tr_fmt(
+            "starling.native.store.builtin_only",
+            "%s is already built into Starling — no compilation needed. Remove its extra .smod file from sunrise-mods and enable the built-in mod in Mods.",
+            &[&names],
+        )));
+    }
+    if !builtins_in_folder.is_empty() {
+        log::warn!(
+            "Sunrise: skipping built-in native mod(s) already in the APK: {}",
+            builtins_in_folder.join(", ")
+        );
+    }
     // Starling's old bundles alone go to the whole-game Compile, as before. Beside mods the store
     // plays they are left out of this game: one sent the whole set there, which builds no Preview
     // and no game made of libraries, and the store's mods failed with it (2026-11-20).
