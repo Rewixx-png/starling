@@ -64,6 +64,9 @@ pub(super) struct Launcher {
     pub(super) launching: bool,
     pub(super) launch_pending_tick: bool,
     pub(super) diagnostics_modal_open: bool,
+    pub(super) error_modal: Option<String>,
+    pub(super) error_copied: bool,
+    pub(super) error_scroll: f32,
     focus: Option<usize>,
     diagnostic_export: Option<mpsc::Receiver<std::result::Result<String, String>>>,
 }
@@ -216,6 +219,9 @@ impl Launcher {
             launching: false,
             launch_pending_tick: false,
             diagnostics_modal_open: false,
+            error_modal: None,
+            error_copied: false,
+            error_scroll: 0.0,
             focus: None,
             diagnostic_export: None,
         }
@@ -224,13 +230,24 @@ impl Launcher {
     pub(super) fn configure_screen(&self) {
         crate::android::apply_display_settings(&self.catalog.config.game_settings(&self.home));
     }
+    pub(super) fn show_error(&mut self, error: impl Into<String>) {
+        let message = error.into();
+        if message.trim().is_empty() {
+            return;
+        }
+        crate::ha_launcher::diagnostics::record_error(&message);
+        self.error_modal = Some(message);
+        self.error_copied = false;
+        self.error_scroll = 0.0;
+    }
     fn fail(&mut self, error: impl std::fmt::Display) {
-        log::error!("{error}");
+        let message = error.to_string();
+        log::error!("{message}");
         self.launching = false;
         self.launch_pending_tick = false;
-        crate::ha_launcher::diagnostics::record_error(&error.to_string());
-        self.error = Some(error.to_string());
-        let _ = std::fs::write(self.home.join("android-error.txt"), error.to_string());
+        self.error = Some(message.clone());
+        let _ = std::fs::write(self.home.join("android-error.txt"), &message);
+        self.show_error(message);
     }
 
     fn open(&mut self, events: &ActiveEventLoop) -> Result<()> {
@@ -368,7 +385,10 @@ impl Launcher {
             self.anim.intro_done = true;
             return;
         }
-        if self.diagnostics_modal_open {
+        if self.error_modal.take().is_some() {
+            self.error_copied = false;
+            self.error_scroll = 0.0;
+        } else if self.diagnostics_modal_open {
             self.diagnostics_modal_open = false;
         } else if self.setup_destination_open {
             self.setup_destination_open = false;
@@ -415,7 +435,8 @@ impl Launcher {
     }
 
     fn action(&mut self, _events: &ActiveEventLoop) -> Result<()> {
-        if self.exit_confirmation
+        if self.error_modal.is_some()
+            || self.exit_confirmation
             || self.setup_destination_open
             || self.chooser.is_some()
             || self.worker.is_some()
@@ -595,7 +616,9 @@ impl ApplicationHandler for Launcher {
                     winit::event::MouseScrollDelta::LineDelta(_, y) => y * 42.0,
                     winit::event::MouseScrollDelta::PixelDelta(p) => p.y as f32 / self.ui_density(),
                 };
-                if let Some(chooser) = &mut self.chooser {
+                if self.error_modal.is_some() {
+                    self.error_scroll = (self.error_scroll - y).max(0.0);
+                } else if let Some(chooser) = &mut self.chooser {
                     chooser.scroll = (chooser.scroll - y).max(0.0);
                 } else {
                     self.catalog.scroll = (self.catalog.scroll - y).max(0.0);
@@ -652,21 +675,25 @@ impl ApplicationHandler for Launcher {
             .and_then(|r| r.try_recv().ok())
         {
             self.diagnostic_export = None;
-            self.catalog.status = match result {
+            match result {
                 Ok(name) => {
                     // The share sheet, as the game's Diagnostics opens it: the report is in the
                     // app's own files, which the player can't reach otherwise.
                     let _ = crate::android::share_diagnostic(&name);
-                    crate::ha_launcher::i18n::trf(
+                    self.catalog.status = crate::ha_launcher::i18n::trf(
                         "Saved {file} in Reports. Review the ZIP before sharing; nothing was uploaded.",
                         &[("file", &name)],
-                    )
+                    );
                 }
-                Err(error) => crate::ha_launcher::i18n::trf(
-                    "Diagnostic export failed: {error}",
-                    &[("error", &error)],
-                ),
-            };
+                Err(error) => {
+                    let msg = crate::ha_launcher::i18n::trf(
+                        "Diagnostic export failed: {error}",
+                        &[("error", &error)],
+                    );
+                    self.catalog.status = msg.clone();
+                    self.show_error(msg);
+                }
+            }
         }
         crate::ha_launcher::platform::poll_gamepad_connections();
         if let Err(error) = self.controller_frame(events) {
@@ -709,19 +736,33 @@ impl ApplicationHandler for Launcher {
             audio.tick(false, &Default::default());
         }
         self.catalog.poll(&self.home);
+        if let Some(err) = self.catalog.take_error() {
+            self.show_error(err);
+        }
         self.wardrobe.poll();
         if let Some(notice) = crate::ha_launcher::documents::poll() {
             self.wardrobe.reload();
-            self.catalog.status = notice.text;
+            self.catalog.status = notice.text.clone();
+            if notice.is_error {
+                self.show_error(notice.text);
+            }
             if notice.changed {
                 self.catalog.refresh(&self.home);
                 self.catalog.show_installed(notice.kind);
             }
         }
         for result in crate::ha_launcher::gallery::poll() {
-            self.catalog.status = result.unwrap_or_else(|e| {
-                crate::ha_launcher::i18n::trf("File export failed: {error}", &[("error", &e)])
-            });
+            match result {
+                Ok(msg) => self.catalog.status = msg,
+                Err(e) => {
+                    let msg = crate::ha_launcher::i18n::trf(
+                        "File export failed: {error}",
+                        &[("error", &e)],
+                    );
+                    self.catalog.status = msg.clone();
+                    self.show_error(msg);
+                }
+            }
         }
         if self.login.poll() {
             self.refresh_wardrobe_account();

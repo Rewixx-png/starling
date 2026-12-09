@@ -36,6 +36,7 @@ pub struct Notice {
     pub text: String,
     pub changed: bool,
     pub kind: Option<Kind>,
+    pub is_error: bool,
 }
 #[derive(Default)]
 struct State {
@@ -82,6 +83,18 @@ fn notice(text: impl Into<String>, changed: bool) {
         text,
         changed,
         kind: None,
+        is_error: false,
+    });
+}
+fn notice_error(text: impl Into<String>) {
+    let text = text.into();
+    let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    s.toast = Some((text.clone(), std::time::Instant::now()));
+    s.notice = Some(Notice {
+        text,
+        changed: false,
+        kind: None,
+        is_error: true,
     });
 }
 fn imported(text: impl Into<String>, kind: Kind) {
@@ -92,6 +105,7 @@ fn imported(text: impl Into<String>, kind: Kind) {
         text,
         changed: true,
         kind: Some(kind),
+        is_error: false,
     });
 }
 pub fn poll() -> Option<Notice> {
@@ -100,6 +114,7 @@ pub fn poll() -> Option<Notice> {
             text: tr("Content files changed. Reload packs to apply.").into(),
             changed: true,
             kind: None,
+            is_error: false,
         });
     }
     STATE
@@ -306,18 +321,18 @@ pub fn document_result(
             })();
             STATE.lock().unwrap_or_else(|e| e.into_inner()).working = false;
             if let Err(error) = result {
-                notice(
-                    trf("Import failed: {error}", &[("error", &error.to_string())]),
-                    false,
-                );
+                notice_error(trf(
+                    "Import failed: {error}",
+                    &[("error", &error.to_string())],
+                ));
             }
         });
     if let Err(error) = spawned {
         STATE.lock().unwrap_or_else(|e| e.into_inner()).working = false;
-        notice(
-            trf("Import failed: {error}", &[("error", &error.to_string())]),
-            false,
-        );
+        notice_error(trf(
+            "Import failed: {error}",
+            &[("error", &error.to_string())],
+        ));
     }
 }
 fn stage(request: Request, mut input: std::fs::File, name: String) -> Result<()> {
@@ -459,7 +474,18 @@ fn stage(request: Request, mut input: std::fs::File, name: String) -> Result<()>
         }
         // Starling: a Horizon package is rewritten as Sunrise's, as the catalog's install does.
         if request.kind == Kind::Mods && sunrise_mod_package::horizon::holds(&staged) {
-            sunrise_mod_package::horizon::adopt(&staged)?;
+            sunrise_mod_package::horizon::adopt(&staged).map_err(|err| {
+                let staged_prefix = format!("{}: ", staged.display());
+                let clean = err.strip_prefix(&staged_prefix).unwrap_or(&err);
+                if clean.contains("Horizon WebAssembly mod") {
+                    format!(
+                        "{name}: {}",
+                        tr("This Horizon mod uses WebAssembly (.wasm), which Starling does not run. Use a native .smod/.hmod instead.")
+                    )
+                } else {
+                    format!("{name}: {clean}")
+                }
+            })?;
         }
         notice(tr("Checking archive..."), false);
         let native_shader = content_files::validate(&staged, request.kind, &name, || {
@@ -604,7 +630,7 @@ pub fn resolve(choice: Choice) {
         ),
         Err(e) => {
             let _ = std::fs::remove_file(c.staged);
-            notice(trf("Import failed: {error}", &[("error", &e.to_string())]), false);
+            notice_error(trf("Import failed: {error}", &[("error", &e.to_string())]));
         }
     }
 }

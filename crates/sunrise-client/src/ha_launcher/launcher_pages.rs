@@ -338,6 +338,8 @@ pub(super) enum Action {
     ToggleOpenDirectly,
     ToggleGameAnimations,
     CloseDiagnosticsSummary,
+    CopyError,
+    CloseErrorModal,
     OpenReportsFolder,
     // Experimental settings actions
     ToggleSuperPerf,
@@ -1261,6 +1263,8 @@ impl Launcher {
             || self.chooser.is_some()
             || self.login.visible
             || self.setup_destination_open
+            || self.diagnostics_modal_open
+            || self.error_modal.is_some()
             || self.exit_confirmation;
         self.anim.step(
             self.catalog.page,
@@ -2207,6 +2211,9 @@ impl Launcher {
                 true,
             );
         }
+        if self.error_modal.is_some() {
+            self.draw_error_modal(&mut ui, w, h);
+        }
         if let Some(action) = self.pending_focus.take() {
             self.focus = self.targets.iter().position(|(_, a)| *a == action);
         }
@@ -2511,9 +2518,11 @@ impl Launcher {
             for (row_idx, (orig_idx, item)) in filtered.into_iter().enumerate() {
                 let y = top + row_idx as f32 * row_h - self.catalog.scroll;
                 let card_h = 62.0;
-                let toggle_r = [content_x + content_w - 196.0, y + 12.0, 56.0, 38.0];
-                let export_r = [content_x + content_w - 132.0, y + 14.0, 58.0, 34.0];
-                let delete_r = [content_x + content_w - 68.0, y + 14.0, 58.0, 34.0];
+                let act_w = if compact { 66.0 } else { 78.0 };
+                let delete_r = [content_x + content_w - act_w - 10.0, y + 14.0, act_w, 34.0];
+                let export_r = [delete_r[0] - act_w - 6.0, y + 14.0, act_w, 34.0];
+                let toggle_r = [export_r[0] - 62.0, y + 12.0, 56.0, 38.0];
+                let right_reserved = act_w * 2.0 + 94.0;
                 self.list_targets
                     .push((toggle_r, Action::ToggleLocal(orig_idx)));
                 self.list_targets
@@ -2583,7 +2592,7 @@ impl Launcher {
                 let status_str = if item.enabled { tr("ACTIVE") } else { tr("OFF") };
                 let status_w = if item.enabled { 52.0 } else { 38.0 };
                 let text_x = content_x + 64.0;
-                let max_title_w = (content_w - 280.0 - status_w).max(60.0);
+                let max_title_w = (content_w - right_reserved - 72.0 - status_w).max(60.0);
                 let fitted_title = ui.fit_text(Face::SemiBold, 14.5, &item.title, max_title_w);
                 let title_w = ui.text(
                     Face::SemiBold,
@@ -2623,7 +2632,7 @@ impl Launcher {
                     11.5,
                     text_x,
                     y + 34.0,
-                    (content_w - 270.0).max(70.0),
+                    (content_w - right_reserved - 62.0).max(70.0),
                     my3_muted(),
                     &item.subtitle,
                 );
@@ -3883,6 +3892,152 @@ impl Launcher {
             tr("Export ZIP"),
             Action::ExportDiagnostics,
             true,
+        );
+    }
+
+    fn draw_error_modal(&mut self, ui: &mut Ui, w: f32, h: f32) {
+        let Some(error_text) = self.error_modal.clone() else {
+            return;
+        };
+        self.targets.clear();
+        self.list_targets.clear();
+        self.list_view = None;
+
+        let modal_t = self.anim.modal_anim.clamp(0.25, 1.0);
+        ui.rounded(
+            0.0,
+            0.0,
+            w,
+            h,
+            0.0,
+            crate::ha_launcher::client::hud::rgba(6, 5, 12, (190.0 * modal_t) as u8),
+        );
+
+        let danger = crate::ha_launcher::client::ui_theme::active_theme().danger;
+        let mw = (w - 28.0).clamp(300.0, 540.0);
+        let mh = (h - 24.0).clamp(210.0, 340.0);
+        let mx = (w - mw) * 0.5;
+        let my = (h - mh) * 0.5 + (1.0 - modal_t) * 10.0;
+
+        ui.rounded(
+            mx + 2.0,
+            my + 6.0,
+            mw,
+            mh,
+            22.0,
+            crate::ha_launcher::client::hud::rgba(0, 0, 0, 175),
+        );
+        ui.rounded(mx, my, mw, mh, 22.0, my3_surface());
+        ui.border(mx, my, mw, mh, 22.0, danger);
+
+        // Header badge & title
+        ui.rounded(
+            mx + 18.0,
+            my + 14.0,
+            36.0,
+            36.0,
+            11.0,
+            color::with_alpha(danger, 0.20),
+        );
+        ui.icon(Icon::Terminal, mx + 27.0, my + 23.0, 18.0, danger);
+        let hdr_w = (mw - 82.0).max(80.0);
+        ui.text_clipped(
+            Face::SemiBold,
+            17.5,
+            mx + 64.0,
+            my + 13.0,
+            hdr_w,
+            my3_text(),
+            tr("Error"),
+        );
+        ui.text_clipped(
+            Face::Regular,
+            11.5,
+            mx + 64.0,
+            my + 33.0,
+            hdr_w,
+            if self.error_copied {
+                my3_accent()
+            } else {
+                my3_muted()
+            },
+            if self.error_copied {
+                tr("Details copied to clipboard")
+            } else {
+                tr("Tap Copy Error to copy the full message")
+            },
+        );
+        ui.rounded(mx + 16.0, my + 58.0, mw - 32.0, 1.0, 0.0, my3_border());
+
+        // Scrollable error message body
+        let box_x = mx + 18.0;
+        let box_y = my + 68.0;
+        let box_w = mw - 36.0;
+        let box_h = (mh - 126.0).max(70.0);
+        ui.rounded(box_x, box_y, box_w, box_h, 12.0, my3_card_bg());
+        ui.border(box_x, box_y, box_w, box_h, 12.0, my3_card_border());
+
+        let text_pad = 12.0;
+        let lines = wrap_error_lines(
+            ui,
+            Face::Mono,
+            11.5,
+            &error_text,
+            (box_w - text_pad * 2.0 - 6.0).max(60.0),
+        );
+        let line_h = 16.5;
+        let content_h = lines.len() as f32 * line_h + text_pad * 2.0;
+        let max_scroll = (content_h - box_h).max(0.0);
+        self.error_scroll = self.error_scroll.clamp(0.0, max_scroll);
+        if max_scroll > 0.0 {
+            self.list_view = Some([box_y, box_y + box_h, max_scroll]);
+        }
+
+        ui.set_clip(Some([
+            box_x + 2.0,
+            box_y + 2.0,
+            (box_w - 4.0).max(1.0),
+            (box_h - 4.0).max(1.0),
+        ]));
+        let mut cy = box_y + text_pad - self.error_scroll;
+        for line in &lines {
+            if cy + line_h >= box_y && cy <= box_y + box_h {
+                ui.text(Face::Mono, 11.5, box_x + text_pad, cy, my3_text(), line);
+            }
+            cy += line_h;
+        }
+        ui.set_clip(None);
+
+        if max_scroll > 0.0 {
+            let track_h = (box_h - 16.0).max(20.0);
+            let thumb_h = (track_h * (box_h / content_h)).clamp(20.0, track_h);
+            let thumb_y = box_y + 8.0 + (track_h - thumb_h) * (self.error_scroll / max_scroll);
+            ui.rounded(box_x + box_w - 7.0, box_y + 8.0, 3.0, track_h, 1.5, my3_border());
+            ui.rounded(box_x + box_w - 7.0, thumb_y, 3.0, thumb_h, 1.5, my3_muted());
+        }
+
+        // Bottom buttons: Copy Error | Close
+        let btn_y = my + mh - 46.0;
+        let bw = (box_w - 10.0) * 0.5;
+        button(
+            ui,
+            &mut self.targets,
+            [box_x, btn_y, bw, 36.0],
+            if self.error_copied {
+                tr("Copied!")
+            } else {
+                tr("Copy Error")
+            },
+            Action::CopyError,
+            true,
+        );
+        button(
+            ui,
+            &mut self.targets,
+            [box_x + bw + 10.0, btn_y, bw, 36.0],
+            tr("Close"),
+            Action::CloseErrorModal,
+            false,
         );
     }
 
@@ -6444,6 +6599,9 @@ impl Launcher {
             Some(Action::Dismiss) => {
                 self.setup_destination_open = false;
                 self.exit_confirmation = false;
+                self.error_modal = None;
+                self.error_copied = false;
+                self.error_scroll = 0.0;
                 self.chooser = None;
             }
             Some(Action::Logs) => {
@@ -6460,6 +6618,17 @@ impl Launcher {
             }
             Some(Action::CloseDiagnosticsSummary) => {
                 self.diagnostics_modal_open = false;
+            }
+            Some(Action::CopyError) => {
+                if let Some(err) = &self.error_modal {
+                    crate::ha_launcher::platform::clipboard_set(err);
+                    self.error_copied = true;
+                }
+            }
+            Some(Action::CloseErrorModal) => {
+                self.error_modal = None;
+                self.error_copied = false;
+                self.error_scroll = 0.0;
             }
             Some(Action::OpenReportsFolder) => {
                 self.diagnostics_modal_open = false;
@@ -7203,7 +7372,9 @@ impl Launcher {
                     if let Some(drag) = &mut self.drag {
                         let delta = drag.update(t.location.x, t.location.y, density_f64);
                         if drag.moved {
-                            if let Some(chooser) = &mut self.chooser {
+                            if self.error_modal.is_some() {
+                                self.error_scroll = (self.error_scroll + delta).max(0.0);
+                            } else if let Some(chooser) = &mut self.chooser {
                                 chooser.scroll = (chooser.scroll + delta).max(0.0);
                             } else if let Some(modal) = &mut self.catalog.project_modal {
                                 modal.scroll = (modal.scroll + delta).max(0.0);
@@ -7317,6 +7488,66 @@ fn wrap_text_lines(ui: &Ui, face: Face, size: f32, text: &str, max_w: f32) -> Ve
     }
     if lines.is_empty() {
         lines.push(tr("No additional description available.").into());
+    }
+    lines
+}
+
+/// Wrap error messages onto lines fitting `max_w`, breaking long paths or tokens without spaces.
+fn wrap_error_lines(ui: &Ui, face: Face, size: f32, text: &str, max_w: f32) -> Vec<String> {
+    let mut lines = Vec::new();
+    let push_word = |lines: &mut Vec<String>, current: &mut String, word: &str| {
+        if ui.measure(face, size, word) <= max_w {
+            if !current.is_empty() {
+                lines.push(std::mem::take(current));
+            }
+            *current = word.to_owned();
+            return;
+        }
+        if !current.is_empty() {
+            lines.push(std::mem::take(current));
+        }
+        let mut chunk = String::new();
+        for ch in word.chars() {
+            let mut next = chunk.clone();
+            next.push(ch);
+            if ui.measure(face, size, &next) <= max_w || chunk.is_empty() {
+                chunk = next;
+            } else {
+                lines.push(std::mem::take(&mut chunk));
+                chunk.push(ch);
+            }
+        }
+        if !chunk.is_empty() {
+            *current = chunk;
+        }
+    };
+    for raw_line in text.lines() {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() {
+            if lines.last().is_some_and(|l: &String| !l.is_empty()) {
+                lines.push(String::new());
+            }
+            continue;
+        }
+        let mut current = String::new();
+        for word in trimmed.split_whitespace() {
+            if current.is_empty() {
+                push_word(&mut lines, &mut current, word);
+            } else {
+                let candidate = format!("{current} {word}");
+                if ui.measure(face, size, &candidate) <= max_w {
+                    current = candidate;
+                } else {
+                    push_word(&mut lines, &mut current, word);
+                }
+            }
+        }
+        if !current.is_empty() {
+            lines.push(current);
+        }
+    }
+    if lines.is_empty() {
+        lines.push(text.to_owned());
     }
     lines
 }

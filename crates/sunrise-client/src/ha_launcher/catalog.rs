@@ -729,6 +729,7 @@ pub struct Catalog {
     pub settings_category: SettingsCategory,
     pub transfer: TransferTracker,
     pub status: String,
+    pub pending_error: Option<String>,
     pub offset: usize,
     pub scroll: f32,
     pub config: Config,
@@ -822,6 +823,7 @@ impl Catalog {
             settings_category: SettingsCategory::Overview,
             transfer: TransferTracker::default(),
             status: String::new(),
+            pending_error: None,
             offset: 0,
             scroll: 0.0,
             config,
@@ -834,6 +836,13 @@ impl Catalog {
         };
         result.refresh(home);
         result
+    }
+    pub fn take_error(&mut self) -> Option<String> {
+        self.pending_error.take()
+    }
+    fn report_error(&mut self, message: String) {
+        self.status = message.clone();
+        self.pending_error = Some(message);
     }
     pub fn show_installed(
         &mut self,
@@ -1170,7 +1179,7 @@ impl Catalog {
             match crate::ha_launcher::document_store::resolve_fm_path(home, &game, rel) {
                 Ok(p) => paths.push(p),
                 Err(e) => {
-                    self.status = e;
+                    self.report_error(e);
                     return;
                 }
             }
@@ -1214,7 +1223,7 @@ impl Catalog {
                 self.refresh(home);
             }
             Err(e) => {
-                self.status = e;
+                self.report_error(e);
             }
         }
     }
@@ -1231,7 +1240,7 @@ impl Catalog {
                 self.refresh(home);
             }
             Err(e) => {
-                self.status = e;
+                self.report_error(e);
             }
         }
     }
@@ -1252,7 +1261,7 @@ impl Catalog {
                 self.refresh(home);
             }
             Err(e) => {
-                self.status = e;
+                self.report_error(e);
             }
         }
     }
@@ -1277,7 +1286,7 @@ impl Catalog {
                 self.refresh(home);
             }
             Err(e) => {
-                self.status = e;
+                self.report_error(e);
             }
         }
     }
@@ -1459,7 +1468,7 @@ impl Catalog {
                 }
                 Err(e) => {
                     log::warn!("Add-on operation failed: {e}");
-                    self.status = e;
+                    self.report_error(e);
                 }
             }
             self.refresh(home);
@@ -1481,7 +1490,7 @@ impl Catalog {
                         self.show_results(items);
                         self.fetch_icons(home);
                     }
-                    Err(error) => self.status = error,
+                    Err(error) => self.report_error(error),
                 }
             }
         }
@@ -1883,7 +1892,7 @@ impl Catalog {
         };
 
         if native_unsupported(&project) {
-            self.status = tr("Native .hnmod mods are temporarily unsupported on Android. Built-in mods remain available.").into();
+            self.report_error(tr("Native .hnmod mods are temporarily unsupported on Android. Built-in mods remain available.").into());
             return;
         }
         if self.busy() || self.download_label(&project).is_some() {
@@ -1997,7 +2006,7 @@ impl Catalog {
         match item.kind {
             crate::ha_launcher::client::content_files::Kind::Mods => {
                 if !cfg!(target_pointer_width = "64") {
-                    self.status = tr("Sandboxed code mods require a 64-bit APK").into();
+                    self.report_error(tr("Sandboxed code mods require a 64-bit APK").into());
                     return;
                 }
                 let mut on = crate::ha_launcher::client::mod_list::ModList::load(&game);
@@ -2009,13 +2018,15 @@ impl Catalog {
                         on.disabled.remove(bid);
                         on.enabled.insert(bid.to_owned());
                     }
-                    self.status = match on.save(&game) {
-                        Ok(()) => tr("Selection saved for the next game launch").into(),
-                        Err(e) => trf(
+                    match on.save(&game) {
+                        Ok(()) => {
+                            self.status = tr("Selection saved for the next game launch").into();
+                        }
+                        Err(e) => self.report_error(trf(
                             "Could not save the selection: {error}",
                             &[("error", &e.to_string())],
-                        ),
-                    };
+                        )),
+                    }
                     self.refresh(home);
                     return;
                 }
@@ -2029,10 +2040,10 @@ impl Catalog {
                     on.enabled.insert(id.to_owned());
                 }
                 if let Err(e) = on.save(&game) {
-                    self.status = trf(
+                    self.report_error(trf(
                         "Could not save the selection: {error}",
                         &[("error", &e.to_string())],
-                    );
+                    ));
                     return;
                 }
             }
