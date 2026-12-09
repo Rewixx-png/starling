@@ -5,7 +5,7 @@
 //! from above: rock over the screen with a way in at the middle. A tap on a block beside the way in
 //! digs at it: dirt gives at once, stone takes two, ore three. Ore shows once it is beside the way
 //! in, and what was found stays counted. When there is nothing left, a new level comes.
-use super::setup::fishing::Sound;
+use super::setup::{fishing::Sound, tr_fmt, tr_or};
 use std::time::{Duration, Instant};
 use sunrise_client::ui_theme::{Face, Ui, color};
 
@@ -31,12 +31,22 @@ enum Block {
 }
 
 /// The ores, how often in a thousand blocks of rock, and their colour.
-const ORES: [(&str, u32, u32); 5] = [
-    ("Coal", 70, color::hex(0x17181c, 255)),
-    ("Iron", 45, color::hex(0xd8af93, 255)),
-    ("Gold", 20, color::hex(0xfcee4b, 255)),
-    ("Redstone", 30, color::hex(0xe02020, 255)),
-    ("Diamond", 8, color::hex(0x5decf5, 255)),
+const ORES: [(&str, &str, u32, u32); 5] = [
+    ("starling.mining.ore.coal", "Coal", 70, color::hex(0x17181c, 255)),
+    ("starling.mining.ore.iron", "Iron", 45, color::hex(0xd8af93, 255)),
+    ("starling.mining.ore.gold", "Gold", 20, color::hex(0xfcee4b, 255)),
+    (
+        "starling.mining.ore.redstone",
+        "Redstone",
+        30,
+        color::hex(0xe02020, 255),
+    ),
+    (
+        "starling.mining.ore.diamond",
+        "Diamond",
+        8,
+        color::hex(0x5decf5, 255),
+    ),
 ];
 
 struct Cell {
@@ -93,7 +103,7 @@ impl BuildMining {
                 Block::Stone
             };
             for (i, ore) in ORES.iter().enumerate() {
-                at += ore.1;
+                at += ore.2;
                 if roll < at {
                     block = Block::Ore(i);
                     break;
@@ -153,7 +163,8 @@ impl BuildMining {
         let block = std::mem::replace(&mut cell.block, Block::Dug);
         if let Block::Ore(i) = block {
             self.found[i] += 1;
-            self.said = Some((format!("{} found!", ORES[i].0), Instant::now()));
+            let ore = tr_or(ORES[i].0, ORES[i].1);
+            self.said = Some((tr_fmt("starling.mining.found", "%s found!", &[&ore]), Instant::now()));
             self.sounds.push(Sound::Catch);
         } else {
             self.sounds.push(Sound::Plop);
@@ -178,11 +189,15 @@ impl BuildMining {
         let mut text = String::new();
         for (ore, count) in ORES.iter().zip(self.found) {
             if count > 0 {
-                text.push_str(&format!("{} {count}   ", ore.0));
+                let name = tr_or(ore.0, ore.1);
+                text.push_str(&format!("{name} {count}   "));
             }
         }
         if text.is_empty() {
-            text = "Tap the blocks beside the way in to dig".to_owned();
+            text = tr_or(
+                "starling.mining.hint",
+                "Tap the blocks beside the way in to dig",
+            );
         }
         let width = ui.measure(Face::Regular, 13.0, &text) + 24.0;
         ui.rounded((w - width) / 2.0, h - 36.0, width, 26.0, 8.0, color::bg());
@@ -213,7 +228,7 @@ impl BuildMining {
         ui.fill(cx, cy, CELL, CELL, base);
         // The specks of its texture: an ore's colour once it can be seen.
         let specks = match cell.block {
-            Block::Ore(i) if near => ORES[i].2,
+            Block::Ore(i) if near => ORES[i].3,
             _ => mark,
         };
         let mut bits = cell.speck;

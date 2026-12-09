@@ -258,33 +258,65 @@ impl crate::game::ClientGame<'_> {
                 .unwrap_or_else(PoisonError::into_inner);
             (shared.done, shared.total.max(release.size))
         };
+        use super::setup::{tr_fmt, tr_or};
         let version = &release.version;
-        let (title, body, buttons): (String, String, &[&str]) = match &stage {
-            Stage::Ask => (
-                format!("Starling {version} is out"),
-                format!(
-                    "Update now? Starling downloads it ({} MB) and Android installs it over this \
-                     one: your worlds and settings stay.",
-                    mb(release.size)
-                ),
-                &["Update", "Tomorrow", "No"],
-            ),
-            Stage::Downloading => (
-                format!("Downloading Starling {version}"),
-                format!("{} of {} MB", mb(done), mb(total)),
-                &["Cancel"],
-            ),
+        let (title, body, buttons): (String, String, Vec<String>) = match &stage {
+            Stage::Ask => {
+                let size_mb = mb(release.size);
+                (
+                    tr_fmt("starling.update.ask.title", "Starling %s is out", &[&version]),
+                    tr_fmt(
+                        "starling.update.ask.body",
+                        "Update now? Starling downloads it (%s MB) and Android installs it over \
+                         this one: your worlds and settings stay.",
+                        &[&size_mb],
+                    ),
+                    vec![
+                        tr_or("starling.catalog.update", "Update"),
+                        tr_or("starling.update.ask.tomorrow", "Tomorrow"),
+                        tr_or("starling.update.ask.no", "No"),
+                    ],
+                )
+            }
+            Stage::Downloading => {
+                let done_mb = mb(done);
+                let total_mb = mb(total);
+                (
+                    tr_fmt(
+                        "starling.update.downloading.title",
+                        "Downloading Starling %s",
+                        &[&version],
+                    ),
+                    tr_fmt("starling.native.mb_progress", "%s of %s MB", &[&done_mb, &total_mb]),
+                    vec![tr_or("starling.account.cancel", "Cancel")],
+                )
+            }
             Stage::Installing => (
-                format!("Install Starling {version}"),
-                "Android asks to install the update (the first time, to allow installs from \
-                 Starling). Once it is in, open Starling again."
-                    .into(),
-                &["Install", "Later"],
+                tr_fmt(
+                    "starling.update.installing.title",
+                    "Install Starling %s",
+                    &[&version],
+                ),
+                tr_or(
+                    "starling.update.installing.body",
+                    "Android asks to install the update (the first time, to allow installs from \
+                     Starling). Once it is in, open Starling again.",
+                ),
+                vec![
+                    tr_or("starling.catalog.install", "Install"),
+                    tr_or("starling.files_offer.restart.later", "Later"),
+                ],
             ),
             Stage::Failed(e) => (
-                "The update did not download".into(),
+                tr_or(
+                    "starling.update.failed.title",
+                    "The update did not download",
+                ),
                 e.clone(),
-                &["Try again", "Later"],
+                vec![
+                    tr_or("starling.setup.btn.try_again", "Try again"),
+                    tr_or("starling.files_offer.restart.later", "Later"),
+                ],
             ),
         };
         let mut ui = Ui::new(&self.client.gui.atlas, batch, (-1.0, -1.0));

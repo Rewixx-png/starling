@@ -137,8 +137,10 @@ impl Loading {
         config.open_directly = directly;
         config.onboarding = OnboardingState::Complete;
         if let Err(error) = config.save(&home) {
-            onboarding.error = Some(format!(
-                "Could not save your choice. Tap again to retry. {error}"
+            onboarding.error = Some(super::tr_fmt(
+                "starling.setup.onboarding.save_error",
+                "Could not save your choice. Tap again to retry. %s",
+                &[&error],
             ));
             return;
         }

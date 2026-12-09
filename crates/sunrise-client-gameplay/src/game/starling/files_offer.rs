@@ -67,49 +67,69 @@ pub(super) fn declined() -> PathBuf {
     sunrise_client::logging::private_home().join("files-offer-declined")
 }
 
-pub(super) fn texts(stage: Stage) -> [&'static str; 4] {
+pub(super) fn texts(stage: Stage) -> [String; 4] {
+    use super::setup::tr_or;
     match stage {
         Stage::Ask => [
-            "Keep your files where you can reach them",
-            "Starling can keep your worlds, packs, mods and screenshots in a Starling folder on \
-             your phone's storage, which any file manager (and a computer over USB) opens. \
-             Android will ask you to allow access to files for that.",
-            "Set up",
-            "Not now",
+            tr_or(
+                "starling.files_offer.ask.title",
+                "Keep your files where you can reach them",
+            ),
+            tr_or(
+                "starling.files_offer.ask.body",
+                "Starling can keep your worlds, packs, mods and screenshots in a Starling folder \
+                 on your phone's storage, which any file manager (and a computer over USB) opens. \
+                 Android will ask you to allow access to files for that.",
+            ),
+            tr_or("starling.files_offer.ask.primary", "Set up"),
+            tr_or("starling.files_offer.ask.other", "Not now"),
         ],
         Stage::Waiting => [
-            "Allow access to files",
-            "Turn on the switch for Starling in the screen that opened, then come back here.",
-            "Open it again",
-            "Not now",
+            tr_or("starling.files_offer.waiting.title", "Allow access to files"),
+            tr_or(
+                "starling.files_offer.waiting.body",
+                "Turn on the switch for Starling in the screen that opened, then come back here.",
+            ),
+            tr_or("starling.files_offer.waiting.primary", "Open it again"),
+            tr_or("starling.files_offer.ask.other", "Not now"),
         ],
         Stage::Restart => [
-            "All set",
-            "Restart Starling to move your worlds, packs and settings into the Starling folder. \
-             It copies them first: nothing is lost.",
-            "Restart now",
-            "Later",
+            tr_or("starling.files_offer.restart.title", "All set"),
+            tr_or(
+                "starling.files_offer.restart.body",
+                "Restart Starling to move your worlds, packs and settings into the Starling \
+                 folder. It copies them first: nothing is lost.",
+            ),
+            tr_or("starling.mods.native.restart", "Restart now"),
+            tr_or("starling.files_offer.restart.later", "Later"),
         ],
     }
 }
 
-fn card_texts(card: Card) -> [&'static str; 4] {
+fn card_texts(card: Card) -> [String; 4] {
+    use super::setup::tr_or;
     match card {
         Card::Folder(stage) => texts(stage),
         Card::Sunrise(false) => [
-            "Coming from Horizon Android?",
-            "Horizon Android is part of Starling now: bring your worlds and resource packs over. \
-             Close Horizon Android first, then, in the folder that opens, tap Use this folder and \
-             Allow. They are copied: Horizon Android keeps its own.",
-            "Bring them over",
-            "Not now",
+            tr_or("starling.setup.sunrise.title", "Coming from Horizon Android?"),
+            tr_or(
+                "starling.files_offer.sunrise.body",
+                "Horizon Android is part of Starling now: bring your worlds and resource packs \
+                 over. Close Horizon Android first, then, in the folder that opens, tap Use this \
+                 folder and Allow. They are copied: Horizon Android keeps its own.",
+            ),
+            tr_or("starling.setup.sunrise.bring", "Bring them over"),
+            tr_or("starling.files_offer.ask.other", "Not now"),
         ],
         Card::Sunrise(true) => [
-            "Coming from Horizon Android?",
-            "Your worlds and resource packs are on their way: the note at the top says what each \
-             one added. Tap Done when they are in.",
-            "Done",
-            "Pick the folder again",
+            tr_or("starling.setup.sunrise.title", "Coming from Horizon Android?"),
+            tr_or(
+                "starling.files_offer.sunrise.copying",
+                "Your worlds and resource packs are on their way: the note at the top says what \
+                 each one added. Tap Done when they are in.",
+            ),
+            tr_or("starling.account.done", "Done"),
+            tr_or("starling.setup.sunrise.pick_again", "Pick the folder again"),
         ],
     }
 }
@@ -184,13 +204,20 @@ impl crate::game::ClientGame<'_> {
         ui.fill(0.0, 0.0, w, h, color::with_alpha(color::bg(), 0.72));
         let card_w = (w - 48.0).min(470.0);
         let pad = 22.0;
-        let lines = wrapped(&ui, Face::Regular, 14.0, card_w - 2.0 * pad, body);
+        let lines = wrapped(&ui, Face::Regular, 14.0, card_w - 2.0 * pad, &body);
         let button_h = 40.0;
         let card_h = pad + 26.0 + 12.0 + lines.len() as f32 * 21.0 + 22.0 + button_h + pad;
         let (x, y) = ((w - card_w) / 2.0, ((h - card_h) / 2.0).max(8.0));
         ui.rounded(x, y, card_w, card_h, 14.0, color::bg());
         ui.border(x, y, card_w, card_h, 14.0, color::border());
-        ui.text(Face::Semibold, 18.0, x + pad, y + pad, color::text(), title);
+        ui.text(
+            Face::Semibold,
+            18.0,
+            x + pad,
+            y + pad,
+            color::text(),
+            &title,
+        );
         let mut ty = y + pad + 26.0 + 12.0;
         for line in &lines {
             ui.text(Face::Regular, 14.0, x + pad, ty, color::MUTED, line);
@@ -201,8 +228,13 @@ impl crate::game::ClientGame<'_> {
         let primary_rect = [x + card_w - pad - bw, by, bw, button_h];
         let other_rect = [x + pad, by, bw, button_h];
         for (rect, text, fill, ink) in [
-            (primary_rect, primary, color::ACCENT, color::ON_ACCENT),
-            (other_rect, other, color::raised(), color::text()),
+            (
+                primary_rect,
+                primary.as_str(),
+                color::ACCENT,
+                color::ON_ACCENT,
+            ),
+            (other_rect, other.as_str(), color::raised(), color::text()),
         ] {
             ui.rounded(rect[0], rect[1], rect[2], rect[3], 10.0, fill);
             ui.text_centered(

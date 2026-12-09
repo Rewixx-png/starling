@@ -30,16 +30,16 @@ const BITE: Duration = Duration::from_millis(750);
 const SAID: Duration = Duration::from_millis(1600);
 
 /// What a cast brings up, and how often in a hundred (vanilla's fish, junk and treasure).
-const CATCHES: &[(&str, u32)] = &[
-    ("Raw Cod", 51),
-    ("Raw Salmon", 21),
-    ("Pufferfish", 11),
-    ("Tropical Fish", 2),
-    ("an Old Boot", 6),
-    ("a Stick", 4),
-    ("a Name Tag", 2),
-    ("an Enchanted Book", 2),
-    ("a Nautilus Shell", 1),
+const CATCHES: &[(&str, &str, u32)] = &[
+    ("starling.fishing.catch.cod", "Raw Cod", 51),
+    ("starling.fishing.catch.salmon", "Raw Salmon", 21),
+    ("starling.fishing.catch.pufferfish", "Pufferfish", 11),
+    ("starling.fishing.catch.tropical", "Tropical Fish", 2),
+    ("starling.fishing.catch.boot", "an Old Boot", 6),
+    ("starling.fishing.catch.stick", "a Stick", 4),
+    ("starling.fishing.catch.nametag", "a Name Tag", 2),
+    ("starling.fishing.catch.book", "an Enchanted Book", 2),
+    ("starling.fishing.catch.shell", "a Nautilus Shell", 1),
 ];
 
 /// A fish from above, 12x6 cells facing left: a shadow under the water with a light eye. The
@@ -257,18 +257,26 @@ impl Fishing {
         match self.phase {
             Phase::Bite { .. } => {
                 let mut roll = self.random() * 100.0;
-                let catch = CATCHES
+                let (key, fallback, _) = CATCHES
                     .iter()
-                    .find(|(_, weight)| {
+                    .find(|(_, _, weight)| {
                         roll -= *weight as f32;
                         roll < 0.0
                     })
-                    .map_or(CATCHES[0].0, |c| c.0);
+                    .copied()
+                    .unwrap_or(CATCHES[0]);
+                let catch = super::tr_or(key, fallback);
                 self.caught += 1;
                 self.sounds.push(Sound::Catch);
-                self.say(format!("You caught {catch}!"), now);
+                self.say(
+                    super::tr_fmt("starling.fishing.caught", "You caught %s!", &[&catch]),
+                    now,
+                );
             }
-            Phase::Coming { .. } => self.say("Too soon: it swam off.".into(), now),
+            Phase::Coming { .. } => self.say(
+                super::tr_or("starling.fishing.too_soon", "Too soon: it swam off."),
+                now,
+            ),
             Phase::Idle => return,
             Phase::Cast | Phase::Waiting { .. } => {}
         }
@@ -307,7 +315,7 @@ impl Fishing {
             }
             Phase::Bite { until } if now >= until => {
                 self.sounds.push(Sound::Plop);
-                self.say("It got away.".into(), now);
+                self.say(super::tr_or("starling.fishing.got_away", "It got away."), now);
                 let next = self.after(now, 1.5, 5.0);
                 self.set(Phase::Waiting { next }, now);
             }
@@ -456,20 +464,32 @@ impl Fishing {
         }
         // What to do, until the first catch; then only what came up.
         let hint = match (&self.said, self.phase) {
-            (Some((text, _)), _) => Some(text.as_str()),
+            (Some((text, _)), _) => Some(text.clone()),
             _ if self.caught > 0 => None,
-            (None, Phase::Idle) => Some("Hold a finger on the water to fish"),
-            (None, Phase::Cast | Phase::Waiting { .. }) => Some("Keep holding... wait for a bite"),
-            (None, Phase::Coming { .. }) => Some("Something is coming..."),
-            (None, Phase::Bite { .. }) => Some("Now! Lift your finger!"),
+            (None, Phase::Idle) => Some(super::tr_or(
+                "starling.fishing.hint.idle",
+                "Hold a finger on the water to fish",
+            )),
+            (None, Phase::Cast | Phase::Waiting { .. }) => Some(super::tr_or(
+                "starling.fishing.hint.wait",
+                "Keep holding... wait for a bite",
+            )),
+            (None, Phase::Coming { .. }) => Some(super::tr_or(
+                "starling.fishing.hint.coming",
+                "Something is coming...",
+            )),
+            (None, Phase::Bite { .. }) => Some(super::tr_or(
+                "starling.fishing.hint.bite",
+                "Now! Lift your finger!",
+            )),
         };
         if let Some(hint) = hint {
-            pill(ui, w / 2.0, hint_y, hint, false);
+            pill(ui, w / 2.0, hint_y, &hint, false);
         }
         if self.caught > 0 {
             // Under the Diagnostics button the setup keeps in the top right corner (16 down, 36
             // tall), its right edge on the button's.
-            let count = format!("Caught: {}", self.caught);
+            let count = super::tr_fmt("starling.fishing.count", "Caught: %s", &[&self.caught]);
             let cw = ui.measure(Face::Semibold, 15.0, &count);
             pill(
                 ui,
@@ -604,6 +624,6 @@ mod tests {
 
     #[test]
     fn the_catches_add_up_to_a_hundred() {
-        assert_eq!(CATCHES.iter().map(|c| c.1).sum::<u32>(), 100);
+        assert_eq!(CATCHES.iter().map(|c| c.2).sum::<u32>(), 100);
     }
 }

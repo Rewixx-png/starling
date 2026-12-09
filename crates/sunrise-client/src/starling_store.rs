@@ -308,7 +308,9 @@ pub fn catalog_hidden() -> &'static BTreeSet<String> {
 pub fn own_index() -> Option<&'static Index> {
     static OWN: std::sync::OnceLock<Option<Index>> = std::sync::OnceLock::new();
     OWN.get_or_init(|| {
-        let build = option_env!("SUNRISE_ANDROID_BUILD_COMMIT").filter(|c| c.len() == 40)?;
+        let build = option_env!("SUNRISE_GAME_BUILD_ID")
+            .filter(|c| c.len() == 40)
+            .or_else(|| option_env!("SUNRISE_ANDROID_BUILD_COMMIT").filter(|c| c.len() == 40))?;
         let text = ureq::AgentBuilder::new()
             .timeout_connect(Duration::from_secs(10))
             .timeout_read(Duration::from_secs(20))

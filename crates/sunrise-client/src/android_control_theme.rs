@@ -593,7 +593,7 @@ impl Cache {
         }
         let scale = self.fonts.scale(face, f32::from(size) / 4.0);
         let glyph = id.with_scale_and_position(scale, ab_glyph::point(0.0, 0.0));
-        let made = match self.fonts.face(face).outline_glyph(glyph) {
+        let (made, has_outline) = match self.fonts.face(face).outline_glyph(glyph) {
             Some(outline) => {
                 let b = outline.px_bounds();
                 let (w, h) = (b.width() as u32, b.height() as u32);
@@ -607,19 +607,25 @@ impl Cache {
                 for a in &mut alpha {
                     *a = a.powf(0.85);
                 }
-                Cached {
-                    rect: self.upload(atlas, w, h, &alpha),
-                    left: b.min.x,
-                    top: b.min.y,
-                }
+                (
+                    Cached {
+                        rect: self.upload(atlas, w, h, &alpha),
+                        left: b.min.x,
+                        top: b.min.y,
+                    },
+                    true,
+                )
             }
-            None => Cached {
-                rect: None,
-                left: 0.0,
-                top: 0.0,
-            },
+            None => (
+                Cached {
+                    rect: None,
+                    left: 0.0,
+                    top: 0.0,
+                },
+                false,
+            ),
         };
-        if made.rect.is_some() || made.left == 0.0 {
+        if made.rect.is_some() || !has_outline {
             self.entries.insert(key, made);
         }
         made

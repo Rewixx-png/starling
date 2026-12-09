@@ -259,8 +259,29 @@ impl BootRenderer {
         self.depth = super::Renderer::depth(&self.device, &self.config);
     }
 
+    /// Submit atlas patches (rasterized glyphs, dynamic textures) even when a frame could not be
+    /// presented, matching `Renderer::render` so cached glyphs never stay blank in the GPU atlas.
+    fn upload_patches(&mut self, batch: &HudBatch) {
+        let patched = !batch.patches.is_empty() || !batch.dynamic_commands.is_empty();
+        if !patched || self.device_lost.load(std::sync::atomic::Ordering::Relaxed) {
+            return;
+        }
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("Boot atlas patches"),
+            });
+        self.hud
+            .upload_patches(&self.device, &mut self.uploads, &mut encoder, batch);
+        self.uploads.finish(&encoder);
+        self.queue.submit([encoder.finish()]);
+    }
+
     /// One frame of the loading screen: the panorama behind, the batch over it.
     pub fn render(&mut self, batch: &HudBatch, yaw: f32, show_panorama: bool) -> Result<bool> {
+        if self.device_lost.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err("the graphics device was lost".into());
+        }
         // The borrow of the surface ends with the acquisition, so the arm below may resize.
         let acquired = crate::spans::startup::time("boot.acquire", || {
             self.surface
@@ -285,6 +306,7 @@ impl BootRenderer {
                 if let Some(surface) = &self.surface {
                     surface.configure(&self.device, &self.config);
                 }
+                self.upload_patches(batch);
                 return Ok(false);
             }
         };

@@ -5,6 +5,7 @@
 //! `starling-catalog` crate); this is its screen. The list's pages and the finger on it are
 //! `starling_catalog::list`, where they have tests.
 use super::native_builds::{density, wrapped};
+use super::setup::{tr_fmt, tr_or};
 use starling_catalog::{
     Done, Shelf,
     browser::{Kind, Project, installed::Entry},
@@ -20,10 +21,18 @@ use sunrise_client::{
 };
 use winit::event::{Touch, TouchPhase};
 
-const SHELVES: [(Shelf, &str); 3] = [
-    (Shelf::Mods, "Mods"),
-    (Shelf::ResourcePacks, "Resource packs"),
-    (Shelf::ShaderPacks, "Shader packs"),
+const SHELVES: [(Shelf, &str, &str); 3] = [
+    (Shelf::Mods, "starling.catalog.shelf.mods", "Mods"),
+    (
+        Shelf::ResourcePacks,
+        "starling.catalog.shelf.resourcepacks",
+        "Resource packs",
+    ),
+    (
+        Shelf::ShaderPacks,
+        "starling.catalog.shelf.shaderpacks",
+        "Shader packs",
+    ),
 ];
 // In UI units: a landscape phone's short side is 700 of them (`density`), about 0.1 mm each. The
 // system's smallest finger target, 48 dp, is about 78 of them.
@@ -207,12 +216,26 @@ fn button(
 /// What to do next, after an install.
 fn done_notice(done: Done, title: &str) -> String {
     match done {
-        Done::NativeMod => {
-            format!("{title} is in. Close this and press Compile on its row to play with it.")
-        }
-        Done::ContentMod => format!("{title} is in. It loads the next time you start the game."),
-        Done::ResourcePack => format!("{title} is in. Turn it on in Options > Resource Packs."),
-        Done::ShaderPack => format!("{title} is in. Choose it on the Shader Packs page."),
+        Done::NativeMod => tr_fmt(
+            "starling.catalog.done.native",
+            "%s is in. Close this and press Compile on its row to play with it.",
+            &[&title],
+        ),
+        Done::ContentMod => tr_fmt(
+            "starling.catalog.done.content",
+            "%s is in. It loads the next time you start the game.",
+            &[&title],
+        ),
+        Done::ResourcePack => tr_fmt(
+            "starling.catalog.done.resourcepack",
+            "%s is in. Turn it on in Options > Resource Packs.",
+            &[&title],
+        ),
+        Done::ShaderPack => tr_fmt(
+            "starling.catalog.done.shaderpack",
+            "%s is in. Choose it on the Shader Packs page.",
+            &[&title],
+        ),
     }
 }
 
@@ -224,14 +247,18 @@ fn content_h(rows: usize) -> f32 {
 /// What the last line says while a page is on its way.
 fn loading_line(shelf: Shelf, first: bool) -> String {
     let what = match shelf {
-        Shelf::Mods => "mods",
-        Shelf::ResourcePacks => "resource packs",
-        Shelf::ShaderPacks => "shader packs",
+        Shelf::Mods => tr_or("starling.catalog.what.mods", "mods"),
+        Shelf::ResourcePacks => tr_or("starling.catalog.what.resourcepacks", "resource packs"),
+        Shelf::ShaderPacks => tr_or("starling.catalog.what.shaderpacks", "shader packs"),
     };
     if first {
-        format!("Loading {what}...")
+        tr_fmt("starling.catalog.loading", "Loading %s...", &[&what])
     } else {
-        format!("Loading more {what}...")
+        tr_fmt(
+            "starling.catalog.loading_more",
+            "Loading more %s...",
+            &[&what],
+        )
     }
 }
 
@@ -274,7 +301,7 @@ fn draw_confirm(ui: &mut Ui<'_>, title: &str, drawn: &mut Vec<([f32; 4], Act)>) 
         Face::Semibold,
         TITLE_TEXT,
         inner,
-        &format!("Remove {title}?"),
+        &tr_fmt("starling.catalog.confirm.title", "Remove %s?", &[&title]),
     );
     ui.text(
         Face::Semibold,
@@ -284,9 +311,12 @@ fn draw_confirm(ui: &mut Ui<'_>, title: &str, drawn: &mut Vec<([f32; 4], Act)>) 
         color::text(),
         &head,
     );
-    let body = "This deletes its file from your game folder. You can install it again from here.";
+    let body = tr_or(
+        "starling.catalog.confirm.body",
+        "This deletes its file from your game folder. You can install it again from here.",
+    );
     let mut y = panel[1] + 70.0;
-    for line in fitted_lines(ui, Face::Regular, BODY_TEXT, inner, 3, body) {
+    for line in fitted_lines(ui, Face::Regular, BODY_TEXT, inner, 3, &body) {
         ui.text(
             Face::Regular,
             BODY_TEXT,
@@ -318,28 +348,58 @@ fn draw_confirm(ui: &mut Ui<'_>, title: &str, drawn: &mut Vec<([f32; 4], Act)>) 
         10.0,
         color::DANGER,
     );
-    label(ui, remove, color::text(), "Remove");
+    label(
+        ui,
+        remove,
+        color::text(),
+        &tr_or("starling.account.remove", "Remove"),
+    );
     drawn.push((remove, Act::ConfirmRemove));
-    plate(ui, cancel, "Cancel", false);
+    plate(
+        ui,
+        cancel,
+        &tr_or("starling.account.cancel", "Cancel"),
+        false,
+    );
     drawn.push((cancel, Act::CancelRemove));
 }
 
 /// A search that failed: the log has what it said, the screen one plain sentence.
 fn search_failed(raw: &str) -> String {
     log::warn!("Sunrise: the catalog's search failed: {raw}");
-    list::friendly(raw, "The list didn't load. Try again.")
+    list::friendly(
+        raw,
+        &tr_or(
+            "starling.catalog.err.search",
+            "The list didn't load. Try again.",
+        ),
+    )
 }
 
 /// An install that failed, the same way.
 fn install_failed(title: &str, raw: &str) -> String {
     log::warn!("Sunrise: the catalog could not install {title}: {raw}");
-    list::friendly(raw, &format!("Couldn't install {title}. Try again."))
+    list::friendly(
+        raw,
+        &tr_fmt(
+            "starling.catalog.err.install",
+            "Couldn't install %s. Try again.",
+            &[&title],
+        ),
+    )
 }
 
 /// A removal that failed, the same way.
 fn remove_failed(title: &str, raw: &str) -> String {
     log::warn!("Sunrise: the catalog could not remove {title}: {raw}");
-    list::friendly(raw, &format!("Couldn't remove {title}. Try again."))
+    list::friendly(
+        raw,
+        &tr_fmt(
+            "starling.catalog.err.remove",
+            "Couldn't remove %s. Try again.",
+            &[&title],
+        ),
+    )
 }
 
 /// The rows that show and the list's last line, under what's above and below them.
@@ -361,7 +421,11 @@ fn draw_list(
         let row = ROW_H - ROW_GAP;
         ui.rounded(MARGIN, y, row_w, row, 12.0, color::raised());
         let title = if starling_catalog::is_native_mod(project) {
-            format!("{} (native mod)", project.title)
+            tr_fmt(
+                "starling.catalog.native_tag",
+                "%s (native mod)",
+                &[&project.title],
+            )
         } else {
             project.title.clone()
         };
@@ -394,16 +458,26 @@ fn draw_list(
             ROW_BUTTON_H,
         ];
         if shared.installing.as_deref() == Some(project.title.as_str()) {
-            label(ui, rect, color::MUTED, "Installing");
+            label(
+                ui,
+                rect,
+                color::MUTED,
+                &tr_or("starling.catalog.installing", "Installing"),
+            );
         } else if card.installed.contains(&project.id) {
             let (state, remove) = installed_parts(rect);
             if shared.updates.contains(&project.id) {
-                plate(ui, state, "Update", true);
+                plate(ui, state, &tr_or("starling.catalog.update", "Update"), true);
                 if let Some(part) = list::shown_part(state, top, bottom) {
                     drawn.push((part, Act::Update(i)));
                 }
             } else {
-                label(ui, state, color::MUTED, "Installed");
+                label(
+                    ui,
+                    state,
+                    color::MUTED,
+                    &tr_or("starling.catalog.installed", "Installed"),
+                );
             }
             ui.rounded(
                 remove[0],
@@ -413,12 +487,22 @@ fn draw_list(
                 10.0,
                 color::hover(),
             );
-            label(ui, remove, color::text(), "Remove");
+            label(
+                ui,
+                remove,
+                color::text(),
+                &tr_or("starling.account.remove", "Remove"),
+            );
             if let Some(part) = list::shown_part(remove, top, bottom) {
                 drawn.push((part, Act::Remove(i)));
             }
         } else {
-            plate(ui, rect, "Install", true);
+            plate(
+                ui,
+                rect,
+                &tr_or("starling.catalog.install", "Install"),
+                true,
+            );
             if let Some(part) = list::shown_part(rect, top, bottom) {
                 drawn.push((part, Act::Install(i)));
             }
@@ -432,8 +516,14 @@ fn draw_list(
     let (line, ink) = match shared.feed.tail() {
         Tail::Loading => (loading_line(card.shelf, rows.is_empty()), color::MUTED),
         Tail::More => (loading_line(card.shelf, false), color::MUTED),
-        Tail::End if rows.is_empty() => ("Nothing found.".to_owned(), color::MUTED),
-        Tail::End => ("That's all of them.".to_owned(), color::MUTED),
+        Tail::End if rows.is_empty() => (
+            tr_or("starling.catalog.empty", "Nothing found."),
+            color::MUTED,
+        ),
+        Tail::End => (
+            tr_or("starling.catalog.end", "That's all of them."),
+            color::MUTED,
+        ),
         Tail::Failed(why) => (why.clone(), color::text()),
     };
     let lines = fitted_lines(ui, Face::Regular, BODY_TEXT, text_w, 2, &line);
@@ -449,7 +539,12 @@ fn draw_list(
             ROW_BUTTON_W,
             ROW_BUTTON_H,
         ];
-        plate(ui, rect, "Try again", false);
+        plate(
+            ui,
+            rect,
+            &tr_or("starling.setup.btn.try_again", "Try again"),
+            false,
+        );
         if let Some(part) = list::shown_part(rect, top, bottom) {
             drawn.push((part, Act::Retry));
         }
@@ -465,12 +560,12 @@ fn draw_head(ui: &mut Ui<'_>, card: &Catalog, edge: f32, drawn: &mut Vec<([f32; 
         MARGIN,
         8.0,
         color::text(),
-        "Catalog",
+        &tr_or("Catalog", "Catalog"),
     );
     button(
         ui,
         [edge - 130.0, 8.0, 130.0, 62.0],
-        "Close",
+        &tr_or("starling.native.close", "Close"),
         false,
         Act::Close,
         drawn,
@@ -479,12 +574,13 @@ fn draw_head(ui: &mut Ui<'_>, card: &Catalog, edge: f32, drawn: &mut Vec<([f32; 
     const SHELF_Y: f32 = 78.0;
     const SHELF_H: f32 = 72.0;
     let mut x = MARGIN;
-    for (shelf, name) in SHELVES {
-        let width = ui.measure(Face::Semibold, BUTTON_TEXT, name) + 44.0;
+    for (shelf, key, fallback) in SHELVES {
+        let name = tr_or(key, fallback);
+        let width = ui.measure(Face::Semibold, BUTTON_TEXT, &name) + 44.0;
         button(
             ui,
             [x, SHELF_Y, width, SHELF_H],
-            name,
+            &name,
             card.shelf == shelf,
             Act::Shelf(shelf),
             drawn,
@@ -510,8 +606,9 @@ fn draw_head(ui: &mut Ui<'_>, card: &Catalog, edge: f32, drawn: &mut Vec<([f32; 
             color::ACCENT,
         );
     }
+    let placeholder = tr_or("starling.catalog.search", "Search...");
     let (typed, ink) = if card.query.is_empty() && !card.typing {
-        ("Search...", color::MUTED)
+        (placeholder.as_str(), color::MUTED)
     } else {
         (card.query.as_str(), color::text())
     };
@@ -542,7 +639,12 @@ fn draw_head(ui: &mut Ui<'_>, card: &Catalog, edge: f32, drawn: &mut Vec<([f32; 
             CLEAR_W,
             search[3],
         ];
-        label(ui, clear, color::MUTED, "Clear");
+        label(
+            ui,
+            clear,
+            color::MUTED,
+            &tr_or("starling.catalog.clear", "Clear"),
+        );
         drawn.push((clear, Act::Clear));
     }
     drawn.push((search, Act::Search));
@@ -561,16 +663,22 @@ fn draw_foot(
     if card.shelf == Shelf::Mods {
         let on = auto_updates_on(&card.home);
         let name = if on {
-            "Update mods automatically: On"
+            tr_or(
+                "starling.catalog.auto_update.on",
+                "Update mods automatically: On",
+            )
         } else {
-            "Update mods automatically: Off"
+            tr_or(
+                "starling.catalog.auto_update.off",
+                "Update mods automatically: Off",
+            )
         };
-        let width = ui.measure(Face::Semibold, BUTTON_TEXT, name) + 44.0;
+        let width = ui.measure(Face::Semibold, BUTTON_TEXT, &name) + 44.0;
         right -= width;
         button(
             ui,
             [right, foot, width, 64.0],
-            name,
+            &name,
             on,
             Act::AutoUpdate,
             drawn,
@@ -579,16 +687,19 @@ fn draw_foot(
     }
     if card.shelf == Shelf::ResourcePacks {
         let name = if card.everything {
-            "Other game versions: On"
+            tr_or("starling.catalog.other_versions.on", "Other game versions: On")
         } else {
-            "Other game versions: Off"
+            tr_or(
+                "starling.catalog.other_versions.off",
+                "Other game versions: Off",
+            )
         };
-        let width = ui.measure(Face::Semibold, BUTTON_TEXT, name) + 44.0;
+        let width = ui.measure(Face::Semibold, BUTTON_TEXT, &name) + 44.0;
         right -= width;
         button(
             ui,
             [right, foot, width, 64.0],
-            name,
+            &name,
             card.everything,
             Act::Everything,
             drawn,

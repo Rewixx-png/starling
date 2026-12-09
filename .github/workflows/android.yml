@@ -42,15 +42,15 @@ on:
       fast_profile:
         description: Build with the fast profile, as releases and the mod store's bases (store-base.yml) do; a mod store library only links against a game built with the profile its base had
         type: boolean
-        default: false
+        default: true
       staged:
         description: Build the arm64 game from its staged copy (tools/prebuilt_game.py stage), with a replacement slot in each function, as mixin mods and the store's bases need
         type: boolean
         default: true
       game_build_id:
-        description: The game build the APK names to native mods (a full commit; empty, this one). A fix outside the mod API keeps the store's libraries of that build
+        description: The game build the APK names to native mods (a full commit; defaults to upstream Starling v0.9.1 so official mod-store libraries match). A fix outside the mod API keeps the store's libraries of that build
         type: string
-        default: ''
+        default: '8eb271b31629aa7941618596b70ca93fc576fcb5'
       online:
         description: The online-only Starling (the release under Sunrise; build_apk.py --online), APKs named starling[-preview]-online-...; off, Starling's own, which plays offline too
         type: boolean
@@ -60,6 +60,7 @@ permissions:
 env:
   RELEASE_BUILD: ${{ (github.repository == 'starling-client/starling' && (startsWith(github.ref, 'refs/tags/v') || inputs.release_key)) && 'true' || 'false' }}
   PREVIEW: ${{ !(github.repository == 'starling-client/starling' && (startsWith(github.ref, 'refs/tags/v') || inputs.release_key)) && 'true' || 'false' }}
+  FAST_PROFILE: ${{ ((github.repository == 'starling-client/starling' && (startsWith(github.ref, 'refs/tags/v') || inputs.release_key)) || github.event_name != 'workflow_dispatch' || inputs.fast_profile) && 'true' || 'false' }}
 concurrency:
   # The online-only build (Split system) runs beside the other: one waiting run per group would drop it.
   group: android-${{ github.event.pull_request.number || github.ref }}${{ inputs.online && '-online' || '' }}
@@ -110,7 +111,7 @@ jobs:
           cargo install cargo-ndk --version 3.5.4 --locked
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: android-${{ matrix.abi }}
+          shared-key: android-${{ matrix.abi }}-${{ env.FAST_PROFILE == 'true' && 'fast' || 'quick' }}
           save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/android' || github.ref == 'refs/heads/starling' }}
       - name: Unpack the signing keystore
         env:
@@ -129,7 +130,7 @@ jobs:
       # The fast profile's 16 codegen units of the game's crate took more than the runner's 16 GB, and the runner
       # went: swap, on the large temporary disk where there is one, and three units at a time instead of four.
       - name: Make room for the release build
-        if: env.RELEASE_BUILD == 'true' || inputs.fast_profile
+        if: env.FAST_PROFILE == 'true'
         run: |
           sudo swapoff -a || true
           where=/mnt size=20G
@@ -164,9 +165,8 @@ jobs:
           rsync -a --delete --exclude .git --exclude target "$staged/" ./
           ls functions.json internals.json loops.json
       - name: The game build native mods are made for
-        if: inputs.game_build_id != ''
         env:
-          GAME_BUILD_ID: ${{ inputs.game_build_id }}
+          GAME_BUILD_ID: ${{ inputs.game_build_id || '8eb271b31629aa7941618596b70ca93fc576fcb5' }}
         run: |
           [[ "$GAME_BUILD_ID" =~ ^[0-9a-f]{40}$ ]] || { echo "Not a full commit: $GAME_BUILD_ID"; exit 1; }
           echo "SUNRISE_GAME_BUILD_ID=$GAME_BUILD_ID" >> "$GITHUB_ENV"
@@ -181,7 +181,7 @@ jobs:
           SUNRISE_ANDROID_STORE_PASSWORD: ${{ secrets.STARLING_STORE_PASSWORD }}
           SUNRISE_ANDROID_KEY_PASSWORD: ${{ secrets.STARLING_KEY_PASSWORD }}
           MODS: ${{ inputs.native_mods }}
-          PROFILE: ${{ (env.RELEASE_BUILD == 'true' || inputs.fast_profile) && 'fast' || 'quick' }}
+          PROFILE: ${{ env.FAST_PROFILE == 'true' && 'fast' || 'quick' }}
           VARIANT: ${{ env.PREVIEW == 'true' && '--preview' || '' }} ${{ inputs.online && '--online' || '' }}
         # Releases with the fast profile (fewer codegen units: a little quicker in game). With native mods, the APK
         # native_build.sh makes, named after them.

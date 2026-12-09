@@ -255,7 +255,11 @@ fn step(setup: &Setup, failure: &str, resources: bool) -> Step {
         };
     }
     if setup.prepared && preparer::stage() == Stage::Idle {
-        return Step::Failed(format!("The prepared game files did not load: {failure}"));
+        return Step::Failed(tr_fmt(
+            "starling.setup.failed.load",
+            "The prepared game files did not load: %s",
+            &[&failure],
+        ));
     }
     match preparer::stage() {
         Stage::Java(done, total, started) => return Step::Java(done, total, Some(started)),
@@ -387,68 +391,187 @@ fn transfer_details(
     elapsed: std::time::Duration,
     stalled: bool,
 ) -> String {
-    let mut details = format!("{} elapsed", duration(elapsed.as_secs()));
+    let elapsed_str = duration(elapsed.as_secs());
+    let mut details = tr_fmt(
+        "starling.setup.transfer.elapsed",
+        "%s elapsed",
+        &[&elapsed_str],
+    );
     if stalled {
-        details.push_str(" · Waiting for the next file to finish");
+        details = tr_fmt(
+            "starling.setup.transfer.stalled",
+            "%s · Waiting for the next file to finish",
+            &[&details],
+        );
     } else if received > 0 && elapsed.as_secs() >= 3 {
         let rate = received as f64 / elapsed.as_secs_f64();
         let remaining = duration((remaining as f64 / rate).ceil() as u64);
-        details = format!(
-            "{:.2} MB/s avg · {details} · ~{remaining} left",
-            rate / 1_000_000.0
+        let rate_str = format!("{:.2}", rate / 1_000_000.0);
+        details = tr_fmt(
+            "starling.setup.transfer.rate",
+            "%s MB/s avg · %s · ~%s left",
+            &[&rate_str, &details, &remaining],
         );
     }
     details
 }
 
+fn localize_preparer_line(line: &str) -> String {
+    if line == "Starting Java" {
+        return tr_or("starling.setup.preparer.starting_java", line);
+    }
+    if let Some(rest) = line.strip_prefix("Checked the game files") {
+        return tr_fmt(
+            "starling.setup.preparer.checked_files",
+            "Checked the game files%s",
+            &[&rest],
+        );
+    }
+    if let Some(rest) = line.strip_prefix("Exporting ") {
+        return tr_fmt("starling.setup.preparer.exporting", "Exporting %s", &[&rest]);
+    }
+    if let Some(rest) = line.strip_prefix("Exported ") {
+        return tr_fmt("starling.setup.preparer.exported", "Exported %s", &[&rest]);
+    }
+    if let Some(rest) = line.strip_prefix("Done") {
+        return tr_fmt("starling.setup.preparer.done", "Done%s", &[&rest]);
+    }
+    if let Some(rest) = line.strip_prefix("Control textures: ") {
+        return tr_fmt(
+            "starling.setup.preparer.controls",
+            "Control textures: %s",
+            &[&rest],
+        );
+    }
+    for (prefix, key, fallback) in [
+        (
+            "Sound assets ready: ",
+            "starling.setup.preparer.sounds",
+            "Sound assets",
+        ),
+        (
+            "Panorama assets ready: ",
+            "starling.setup.preparer.panorama",
+            "Panorama assets",
+        ),
+        (
+            "Font assets ready: ",
+            "starling.setup.preparer.fonts",
+            "Font assets",
+        ),
+        (
+            "Built-in pack assets ready: ",
+            "starling.setup.preparer.packs",
+            "Built-in pack assets",
+        ),
+        (
+            "Language assets ready: ",
+            "starling.setup.preparer.languages",
+            "Language assets",
+        ),
+    ] {
+        if let Some(rest) = line.strip_prefix(prefix) {
+            let label = tr_or(key, fallback);
+            let detail = match rest
+                .strip_suffix(" MB")
+                .and_then(|s| s.split_once(" files, "))
+            {
+                Some((files, mb_str)) => tr_fmt(
+                    "starling.setup.preparer.files_mb",
+                    "%s files, %s MB",
+                    &[&files, &mb_str],
+                ),
+                None => rest.to_owned(),
+            };
+            return tr_fmt(
+                "starling.setup.preparer.assets_ready",
+                "%s ready: %s",
+                &[&label, &detail],
+            );
+        }
+    }
+    line.to_owned()
+}
+
 /// What the step says: title, body, and the line under it.
-fn texts(step: &Step) -> (&'static str, String, Option<String>) {
+fn texts(step: &Step) -> (String, String, Option<String>) {
     match step {
         #[cfg(target_os = "android")]
         Step::Folder(stage) => {
             let [title, body, ..] = super::files_offer::texts(*stage);
-            (title, body.into(), None)
+            (title, body, None)
         }
         #[cfg(target_os = "android")]
         Step::Sunrise(false) => (
-            "Coming from Horizon Android?",
-            "Horizon Android is part of Starling now: bring your worlds and resource packs over. \
-             Close Horizon Android first, then, in the folder that opens, tap Use this folder and \
-             Allow."
-                .into(),
-            Some("They are copied: Horizon Android keeps its own.".into()),
+            tr_or("starling.setup.sunrise.title", "Coming from Horizon Android?"),
+            tr_or(
+                "starling.setup.sunrise.body",
+                "Horizon Android is part of Starling now: bring your worlds and resource packs \
+                 over. Close Horizon Android first, then, in the folder that opens, tap Use this \
+                 folder and Allow.",
+            ),
+            Some(tr_or(
+                "starling.setup.sunrise.note",
+                "They are copied: Horizon Android keeps its own.",
+            )),
         ),
         #[cfg(target_os = "android")]
         Step::Sunrise(true) => (
-            "Coming from Horizon Android?",
-            "Your worlds and resource packs are on their way: the note at the top says what each \
-             one added. Tap Next when they are in."
-                .into(),
+            tr_or("starling.setup.sunrise.title", "Coming from Horizon Android?"),
+            tr_or(
+                "starling.setup.sunrise.copying",
+                "Your worlds and resource packs are on their way: the note at the top says what \
+                 each one added. Tap Next when they are in.",
+            ),
             None,
         ),
-        Step::Start => ("Set up Starling", tr("setup.intro"), None),
+        Step::Start => (
+            tr_or("starling.setup.title", "Set up Starling"),
+            tr("setup.intro"),
+            None,
+        ),
         Step::Offline => (
-            "Are you sure?",
-            "You will not be able to play on most servers! We highly recommend signing in with \
-             Microsoft."
-                .into(),
+            tr_or("starling.setup.offline.title", "Are you sure?"),
+            tr_or(
+                "starling.setup.offline.body",
+                "You will not be able to play on most servers! We highly recommend signing in with \
+                 Microsoft.",
+            ),
             None,
         ),
-        Step::Talking(message) => ("Set up Starling", message.clone(), None),
-        Step::AccountForm => ("Set up Starling", String::new(), None),
+        Step::Talking(message) => (
+            tr_or("starling.setup.title", "Set up Starling"),
+            message.clone(),
+            None,
+        ),
+        Step::AccountForm => (
+            tr_or("starling.setup.title", "Set up Starling"),
+            String::new(),
+            None,
+        ),
         Step::Code { link, .. } => (
-            "Sign in with Microsoft",
-            format!("On {link}, enter this code:"),
+            tr_or("starling.setup.code.title", "Sign in with Microsoft"),
+            tr_fmt(
+                "starling.setup.code.body",
+                "On %s, enter this code:",
+                &[&link],
+            ),
             Some(tr("waiting_browser")),
         ),
         Step::CheckingFiles => (
-            "Checking game files",
-            "Checking the version and asset list.".into(),
+            tr_or("starling.setup.checking.title", "Checking game files"),
+            tr_or(
+                "starling.setup.checking.body",
+                "Checking the version and asset list.",
+            ),
             None,
         ),
         Step::Download(progress) => (
-            "Downloading the game",
-            "From Mojang's servers, checked file by file.".into(),
+            tr_or("starling.setup.download.title", "Downloading the game"),
+            tr_or(
+                "starling.setup.download.body",
+                "From Mojang's servers, checked file by file.",
+            ),
             Some(if let Some(started) = progress.transfer_started {
                 let stalled = progress
                     .last_transfer
@@ -462,64 +585,98 @@ fn texts(step: &Step) -> (&'static str, String, Option<String>) {
                     started.elapsed(),
                     stalled,
                 );
-                format!(
-                    "{} of {} MB · {} of {} files\n{details}",
-                    mb(progress.bytes),
-                    mb(progress.bytes_total),
-                    progress.files,
-                    progress.files_total
+                let done_mb = mb(progress.bytes);
+                let total_mb = mb(progress.bytes_total);
+                tr_fmt(
+                    "starling.setup.download.progress",
+                    "%s of %s MB · %s of %s files\n%s",
+                    &[
+                        &done_mb,
+                        &total_mb,
+                        &progress.files,
+                        &progress.files_total,
+                        &details,
+                    ],
                 )
             } else {
-                format!(
-                    "Checking existing files · {} of {}",
-                    progress.files, progress.files_total
+                tr_fmt(
+                    "starling.setup.download.checking",
+                    "Checking existing files · %s of %s",
+                    &[&progress.files, &progress.files_total],
                 )
             }),
         ),
         Step::Java(done, total, started) => (
-            "Downloading Java",
-            "Java is needed to prepare the game files on this device.".into(),
+            tr_or("starling.setup.java.title", "Downloading Java"),
+            tr_or(
+                "starling.setup.java.body",
+                "Java is needed to prepare the game files on this device.",
+            ),
             started.map(|started| {
-                format!(
-                    "{} of {} MB\n{}",
-                    mb(*done),
-                    mb(*total),
-                    transfer_details(*done, total.saturating_sub(*done), started.elapsed(), false)
+                let done_mb = mb(*done);
+                let total_mb = mb(*total);
+                let details =
+                    transfer_details(*done, total.saturating_sub(*done), started.elapsed(), false);
+                tr_fmt(
+                    "starling.setup.java.progress",
+                    "%s of %s MB\n%s",
+                    &[&done_mb, &total_mb, &details],
                 )
             }),
         ),
-        Step::Unpacking => ("Preparing the game", "Unpacking Java.".into(), None),
+        Step::Unpacking => (
+            tr_or("starling.setup.preparing.title", "Preparing the game"),
+            tr_or("starling.setup.unpacking.body", "Unpacking Java."),
+            None,
+        ),
         Step::Preparing(line) => (
-            "Preparing the game",
-            "This takes a few minutes. Keep Starling open.".into(),
-            Some(line.clone()),
+            tr_or("starling.setup.preparing.title", "Preparing the game"),
+            tr_or(
+                "starling.setup.preparing.body",
+                "This takes a few minutes. Keep Starling open.",
+            ),
+            Some(localize_preparer_line(line)),
         ),
         #[cfg(target_os = "android")]
         Step::StartupScreen { error, .. } => (
-            "Starling is ready",
-            "Open the launcher or go straight to the game. Starling remembers your choice. Change it anytime in Settings > Launcher."
-                .into(),
+            tr_or("starling.setup.ready.title", "Starling is ready"),
+            tr_or(
+                "starling.setup.ready.body",
+                "Open the launcher or go straight to the game. Starling remembers your choice. \
+                 Change it anytime in Settings > Launcher.",
+            ),
             error.clone(),
         ),
         Step::Done => (
-            "Starting Starling",
-            "The game files are ready.".into(),
+            tr_or("starling.setup.starting.title", "Starting Starling"),
+            tr_or("starling.setup.starting.body", "The game files are ready."),
             None,
         ),
-        Step::Failed(e) | Step::SignInFailed(e) => ("Something went wrong", e.clone(), None),
+        Step::Failed(e) | Step::SignInFailed(e) => (
+            tr_or("starling.setup.failed.title", "Something went wrong"),
+            e.clone(),
+            None,
+        ),
         #[cfg(target_os = "android")]
         Step::ModsFailed { failure, mods } => (
-            "Your native mods stopped the game",
+            tr_or(
+                "starling.setup.mods_failed.title",
+                "Your native mods stopped the game",
+            ),
             if mods.is_empty() {
-                "The game files are fine. A native mod's content didn't load, and the game doesn't \
-                 start with it. Start without your native mods, then turn that mod off or update \
-                 it on the Mods page."
-                    .into()
+                tr_or(
+                    "starling.setup.mods_failed.unknown",
+                    "The game files are fine. A native mod's content didn't load, and the game \
+                     doesn't start with it. Start without your native mods, then turn that mod off \
+                     or update it on the Mods page.",
+                )
             } else {
-                format!(
-                    "The game files are fine. Content of {} didn't load, and the game doesn't start \
-                     with it. Turn it off and play with your other mods, or update it later.",
-                    mods.join(", ")
+                let joined = mods.join(", ");
+                tr_fmt(
+                    "starling.setup.mods_failed.named",
+                    "The game files are fine. Content of %s didn't load, and the game doesn't \
+                     start with it. Turn it off and play with your other mods, or update it later.",
+                    &[&joined],
                 )
             },
             Some(failure.lines().take(4).collect::<Vec<_>>().join("\n")),
@@ -540,30 +697,41 @@ fn fraction(step: &Step) -> Option<f32> {
 
 /// The buttons, the main one first (drawn on the right).
 fn buttons(step: &Step) -> Vec<(String, Action)> {
-    let literal = |text: &str, action| (text.to_owned(), action);
     match step {
         #[cfg(target_os = "android")]
         Step::Folder(stage) => {
             let [_, _, primary, other] = super::files_offer::texts(*stage);
-            vec![
-                literal(primary, Action::Folder),
-                literal(other, Action::FolderLater),
-            ]
+            vec![(primary, Action::Folder), (other, Action::FolderLater)]
         }
         #[cfg(target_os = "android")]
         Step::Sunrise(false) => vec![
-            literal("Bring them over", Action::Sunrise),
-            literal("Skip", Action::SunriseDone),
+            (
+                tr_or("starling.setup.sunrise.bring", "Bring them over"),
+                Action::Sunrise,
+            ),
+            (
+                tr_or("starling.setup.sunrise.skip", "Skip"),
+                Action::SunriseDone,
+            ),
         ],
         #[cfg(target_os = "android")]
         Step::Sunrise(true) => vec![
-            literal("Next", Action::SunriseDone),
-            literal("Pick the folder again", Action::Sunrise),
+            (tr("next"), Action::SunriseDone),
+            (
+                tr_or("starling.setup.sunrise.pick_again", "Pick the folder again"),
+                Action::Sunrise,
+            ),
         ],
         #[cfg(target_os = "android")]
         Step::StartupScreen { .. } => vec![
-            literal("Game", Action::FinishOnboarding(true)),
-            literal("Launcher", Action::FinishOnboarding(false)),
+            (
+                tr_or("starling.setup.ready.game", "Game"),
+                Action::FinishOnboarding(true),
+            ),
+            (
+                tr_or("starling.setup.ready.launcher", "Launcher"),
+                Action::FinishOnboarding(false),
+            ),
         ],
         // The online build (accounts::OFFLINE off): a Microsoft account only.
         Step::Start if !accounts::OFFLINE => vec![
@@ -587,36 +755,84 @@ fn buttons(step: &Step) -> Vec<(String, Action)> {
         ],
         Step::Talking(_) => vec![(tr("cancel"), Action::CancelSignIn)],
         Step::Failed(_) => vec![
-            literal("Try again", Action::Retry),
+            (
+                tr_or("starling.setup.btn.try_again", "Try again"),
+                Action::Retry,
+            ),
             (tr("setup.import"), Action::Pick),
         ],
         #[cfg(target_os = "android")]
-        Step::ModsFailed { mods, .. } if !mods.is_empty() => vec![
-            (
-                format!("Turn off {} and play", mods.join(", ")),
-                Action::TurnOffFailing,
-            ),
-            literal("Start without native mods", Action::WithoutNativeMods),
-        ],
+        Step::ModsFailed { mods, .. } if !mods.is_empty() => {
+            let joined = mods.join(", ");
+            vec![
+                (
+                    tr_fmt(
+                        "starling.setup.mods_failed.turn_off",
+                        "Turn off %s and play",
+                        &[&joined],
+                    ),
+                    Action::TurnOffFailing,
+                ),
+                (
+                    tr_or(
+                        "starling.setup.mods_failed.without",
+                        "Start without native mods",
+                    ),
+                    Action::WithoutNativeMods,
+                ),
+            ]
+        }
         #[cfg(target_os = "android")]
-        Step::ModsFailed { .. } => vec![literal(
-            "Start without native mods",
+        Step::ModsFailed { .. } => vec![(
+            tr_or(
+                "starling.setup.mods_failed.without",
+                "Start without native mods",
+            ),
             Action::WithoutNativeMods,
         )],
         Step::SignInFailed(_) if !accounts::OFFLINE => vec![
-            literal("Try again", Action::Retry),
+            (
+                tr_or("starling.setup.btn.try_again", "Try again"),
+                Action::Retry,
+            ),
             (tr("back"), Action::AccountBack),
         ],
         Step::SignInFailed(_) => vec![
-            literal("Try again", Action::Retry),
+            (
+                tr_or("starling.setup.btn.try_again", "Try again"),
+                Action::Retry,
+            ),
             (tr("back"), Action::AccountBack),
             (tr("setup.offline_title"), Action::Offline),
         ],
         step if waiting(step) => vec![
-            literal("Go fishing", Action::Fish),
-            literal("Settings", Action::Settings),
+            (tr_or("starling.setup.btn.fish", "Go fishing"), Action::Fish),
+            (
+                tr_or("starling.setup.btn.settings", "Settings"),
+                Action::Settings,
+            ),
         ],
         _ => Vec::new(),
+    }
+}
+pub(in crate::game) fn tr_or(key: &str, fallback: &str) -> String {
+    sunrise_client::lang::get_or(key, fallback)
+}
+pub(in crate::game) fn tr_fmt(
+    key: &str,
+    fallback: &str,
+    args: &[&dyn std::fmt::Display],
+) -> String {
+    if sunrise_client::lang::has(key) {
+        sunrise_client::lang::tr(key, args)
+    } else {
+        let mut out = fallback.to_owned();
+        for arg in args {
+            if let Some(at) = out.find("%s") {
+                out.replace_range(at..at + 2, &arg.to_string());
+            }
+        }
+        out
     }
 }
 fn tr(key: &str) -> String {
@@ -848,7 +1064,14 @@ impl Loading {
         };
         ui.rounded(x, y, card_w, card_h, 14.0, card);
         ui.border(x, y, card_w, card_h, 14.0, color::border());
-        ui.text(Face::Semibold, 18.0, x + pad, y + pad, color::text(), title);
+        ui.text(
+            Face::Semibold,
+            18.0,
+            x + pad,
+            y + pad,
+            color::text(),
+            &title,
+        );
         let mut ty = y + pad + 26.0 + 12.0;
         for line in &lines {
             ui.text(Face::Regular, 14.0, x + pad, ty, color::MUTED, line);
@@ -957,7 +1180,7 @@ impl Loading {
                 rect[0] + rect[2] / 2.0,
                 rect[1] + 9.0,
                 color::text(),
-                "Back",
+                &tr("back"),
             );
             drawn[0] = Some((rect, Action::Back));
         }

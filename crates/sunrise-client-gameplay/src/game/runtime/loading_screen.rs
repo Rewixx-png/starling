@@ -509,7 +509,10 @@ impl Loading {
             if self.failure.is_some() && sunrise_client::platform::registered() {
                 self.poll_setup();
             }
-            if let Some(w) = &self.window {
+            let detached = self.suspended
+                || self.renderer.as_ref().is_some_and(|r| r.detached)
+                || self.boot_renderer.as_ref().is_some_and(|b| b.detached);
+            if !detached && let Some(w) = &self.window {
                 w.request_redraw();
             }
             // The import banner moves: every frame while it shows.
@@ -568,6 +571,12 @@ impl Loading {
         event_loop.set_control_flow(ControlFlow::Poll);
     }
     pub(in crate::game::client_side) fn draw(&mut self) {
+        if self.suspended
+            || self.renderer.as_ref().is_some_and(|r| r.detached)
+            || self.boot_renderer.as_ref().is_some_and(|b| b.detached)
+        {
+            return;
+        }
         let console = self.show_startup_console();
         let onboarding = self.setup.onboarding_visible();
         if onboarding && self.setup.onboarding_already_chosen() {
@@ -642,6 +651,15 @@ impl Loading {
         } else {
             false
         };
+        if !drawn && !batch.patches.is_empty() {
+            // A skipped/failed frame may leave newly rasterized glyphs un-uploaded; rebuild them
+            // on the next presented frame instead of caching transparent quads.
+            sunrise_client::ui_theme::reset_atlas();
+            if let Some(gui) = &self.gui {
+                gui.atlas.font.reset_cache();
+            }
+            self.boot.font.reset_cache();
+        }
         if drawn && self.gui.is_some() && self.menu.pending.is_none() {
             self.title_drawn = true;
         }

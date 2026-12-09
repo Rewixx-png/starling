@@ -34,16 +34,16 @@ impl FrameGraph {
         self.frames.push_back((frame_ms, cpu_ms, gpu));
     }
     /// Starling: over a menu (`Canvas::over_menu`), on a phone, the frames per second alone in a
-    /// small box at the top right, where the full overlay covered the screen's own buttons. The
-    /// times and the graph are for the world.
+    /// small box below the top-right Back button, where it stays clear of Back and rounded corners.
     fn draw_compact(&self, canvas: &mut dyn Canvas) {
         let n = self.frames.len() as f32;
         let frame = self.frames.iter().map(|f| f.0).sum::<f32>() / n;
         let line = format!("{:.0} fps", 1000.0 / frame.max(0.001));
         let width = canvas.text_width(&line) + 6.0;
-        let x = canvas.size().0 - width - 2.0;
-        canvas.fill(x, 2.0, width, 14.0, 0x9000_0000);
-        canvas.text(x + 3.0, 4.0, &line, 0xFFFF_FFFF, true);
+        let x = canvas.size().0 - width - 8.0;
+        let y = 34.0;
+        canvas.fill(x, y, width, 14.0, 0x9000_0000);
+        canvas.text(x + 3.0, y + 2.0, &line, 0xFFFF_FFFF, true);
     }
     pub fn draw(&self, mode: Overlay, canvas: &mut dyn Canvas) {
         if mode == Overlay::Off || self.frames.is_empty() {

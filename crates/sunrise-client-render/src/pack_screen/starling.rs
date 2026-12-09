@@ -25,12 +25,21 @@ pub(super) fn phone_game_folder() -> Option<std::path::PathBuf> {
 /// StarlingPreview, StarlingDev): shown from the storage's root, as a file manager does.
 pub(super) fn phone_drop_info(data: bool, folder: Option<&std::path::Path>) -> String {
     let Some(folder) = folder else {
-        return "In the app's own files: Open Pack Folder to reach them".into();
+        return crate::lang::get_or(
+            "starling.pack.phone_private",
+            "In the app's own files: Open Pack Folder to reach them",
+        );
     };
     let shown = folder.strip_prefix("/storage/emulated/0").unwrap_or(folder);
     let shown = shown.display();
     if data {
-        format!("Put data packs in {shown}/datapacks, mods in {shown}/sunrise-mods")
+        if crate::lang::has("starling.pack.phone_data") {
+            crate::lang::tr("starling.pack.phone_data", &[&shown, &shown])
+        } else {
+            format!("Put data packs in {shown}/datapacks, mods in {shown}/sunrise-mods")
+        }
+    } else if crate::lang::has("starling.pack.phone_resource") {
+        crate::lang::tr("starling.pack.phone_resource", &[&shown])
     } else {
         format!("Put packs in {shown}/resourcepacks")
     }
@@ -64,7 +73,10 @@ impl PackScreen {
     pub(super) fn title(&self) -> Text {
         if self.data {
             // Starling: the world's content mods are chosen here too.
-            Text::literal("Select Mods and Data Packs")
+            Text::literal(crate::lang::get_or(
+                "starling.pack.select_mods_and_data",
+                "Select Mods and Data Packs",
+            ))
         } else {
             self.title.clone()
         }

@@ -13,6 +13,7 @@
 //! (`starling_store`: its free plan counts every request), and with an APK whose game is a set of
 //! Rust libraries takes a library per mod from the store into the folder the game opens at its
 //! start (Compile v2, below).
+use super::setup::{tr_fmt, tr_or};
 use crate::game::ClientGame;
 use sha2::{Digest, Sha256};
 use std::cell::Cell;
@@ -667,9 +668,9 @@ fn loads_store_builds() -> bool {
 /// This game's own build, the commit its libraries come from, when the APK says it: a mod's
 /// library is for that build alone.
 fn own_build() -> Option<&'static str> {
-    option_env!("SUNRISE_ANDROID_BUILD_COMMIT")
-        .or(option_env!("SUNRISE_GAME_BUILD_ID"))
+    option_env!("SUNRISE_GAME_BUILD_ID")
         .filter(|commit| commit.len() == 40)
+        .or_else(|| option_env!("SUNRISE_ANDROID_BUILD_COMMIT").filter(|commit| commit.len() == 40))
 }
 
 /// The native mods on, as [`store_wanted`] finds them.
@@ -771,7 +772,10 @@ fn compile_from_store(
         )));
     }
     if wanted.is_empty() {
-        return Err("There is no native mod to compile.".into());
+        return Err(tr_or(
+            "starling.native.store.no_mods",
+            "There is no native mod to compile.",
+        ));
     }
     if !old.is_empty() {
         log::warn!(
@@ -781,16 +785,20 @@ fn compile_from_store(
         );
     }
     let abi = releases::process_abi();
-    say("Looking for your mods in the store...".into());
+    say(tr_or(
+        "starling.native.looking_store",
+        "Looking for your mods in the store...",
+    ));
     let repo = store::STORE_REPO;
     let Some(text) = github_text(
         agent,
         &store::download(repo, store::STORE_TAG, store::BUILDS),
     )?
     else {
-        return Ok(FromStore::NotHere(
-            "The mod store has no builds yet. Try again later.".into(),
-        ));
+        return Ok(FromStore::NotHere(tr_or(
+            "starling.native.store.no_builds_yet",
+            "The mod store has no builds yet. Try again later.",
+        )));
     };
     // Only this game's build: a library of another one doesn't load here.
     let builds: Vec<store::Build> = store::builds(&text)?
@@ -818,10 +826,12 @@ fn compile_from_store(
     let own_row = builds.iter().find(|b| b.abis.contains_key(abi)).cloned();
     let (build, mut libraries) = if list.is_empty() {
         let Some(build) = own_row.clone() else {
-            return Ok(FromStore::NotHere(format!(
-                "The mod store has no libraries for this Starling ({}, {abi}) yet. Try again in \
-                 a while.",
-                &own[..own.len().min(10)]
+            let short = &own[..own.len().min(10)];
+            return Ok(FromStore::NotHere(tr_fmt(
+                "starling.native.store.no_build",
+                "The mod store has no libraries for this Starling (%s, %s) yet. Try again in a \
+                 while.",
+                &[&short, &abi],
             )));
         };
         (build, Vec::new())
@@ -869,10 +879,12 @@ fn compile_from_store(
                     }
                 }
                 store::Plan::NoBuild => {
-                    return Ok(FromStore::NotHere(format!(
-                        "The mod store has no libraries for this Starling ({}, {abi}) yet. Try again \
-                     in a while.",
-                        &own[..own.len().min(10)]
+                    let short = &own[..own.len().min(10)];
+                    return Ok(FromStore::NotHere(tr_fmt(
+                        "starling.native.store.no_build",
+                        "The mod store has no libraries for this Starling (%s, %s) yet. Try again \
+                         in a while.",
+                        &[&short, &abi],
                     )));
                 }
             }
@@ -896,9 +908,11 @@ fn compile_from_store(
     for library in &libraries {
         let path = cache.join(&library.file);
         if file_sha256(&path).as_deref() != Some(library.sha256.as_str()) {
-            say(format!(
-                "Downloading {}...",
-                mods_label(std::slice::from_ref(&library.id))
+            let mod_name = mods_label(std::slice::from_ref(&library.id));
+            say(tr_fmt(
+                "starling.native.downloading_short",
+                "Downloading %s...",
+                &[&mod_name],
             ));
             let part = cache.join(format!("{}.part", library.file));
             let url = store::download(repo, &tag, &library.file);
@@ -2282,91 +2296,138 @@ impl crate::game::ClientGame<'_> {
         // Said in red, above the rest.
         let mut danger = None;
         let (title, body) = match &stage {
-            Stage::Loading => ("Native mods".to_owned(), "Looking for builds...".to_owned()),
+            Stage::Loading => (
+                tr_or("starling.native.title", "Native mods"),
+                tr_or("starling.native.looking", "Looking for builds..."),
+            ),
             Stage::List => {
                 for b in builds.iter().take(SHOWN) {
+                    let mods_name = mods_label(&b.mods);
                     let text = if current.as_deref() == Some(&b.name) {
-                        format!("{} (chosen)", mods_label(&b.mods))
+                        tr_fmt("starling.native.chosen", "%s (chosen)", &[&mods_name])
                     } else {
-                        format!("Play with {}", mods_label(&b.mods))
+                        tr_fmt("starling.native.play_with", "Play with %s", &[&mods_name])
                     };
                     acts.push((text, Act::Use(b.clone())));
                 }
                 if current.is_some() {
-                    acts.push(("Play without native mods".into(), Act::StopUsing));
+                    acts.push((
+                        tr_or("starling.mods.native.play_without", "Play without native mods"),
+                        Act::StopUsing,
+                    ));
                 }
-                acts.push(("Build server...".into(), Act::Server));
+                acts.push((
+                    tr_or("starling.mods.native.build_server", "Build server..."),
+                    Act::Server,
+                ));
                 danger = custom_host.map(|host| {
-                    format!(
-                        "Compiling uses another build server: {host}. We take no responsibility \
-                         for it."
+                    tr_fmt(
+                        "starling.native.list.custom_danger",
+                        "Compiling uses another build server: %s. We take no responsibility for it.",
+                        &[&host],
                     )
                 });
                 let playing = match now {
-                    Some(n) => format!("This game has {}. ", label(&n)),
+                    Some(n) => {
+                        let name = label(&n);
+                        tr_fmt("starling.native.list_has", "This game has %s. ", &[&name])
+                    }
                     None => String::new(),
                 };
                 let found = if builds.is_empty() {
-                    "No builds for this version yet."
+                    tr_or(
+                        "starling.native.no_builds_version",
+                        "No builds for this version yet.",
+                    )
                 } else {
-                    "Each is this version's game with those mods compiled in."
+                    tr_or(
+                        "starling.native.list_desc",
+                        "Each is this version's game with those mods compiled in.",
+                    )
                 };
                 (
-                    "Native mods".to_owned(),
-                    format!(
-                        "{playing}{found} Native mods run with the game's full access. To add \
-                         one, open its .hnmod with Starling and press Compile on its row."
+                    tr_or("starling.native.title", "Native mods"),
+                    tr_fmt(
+                        "starling.native.list_footer",
+                        "%s%s Native mods run with the game's full access. To add one, open its \
+                         .hnmod with Starling and press Compile on its row.",
+                        &[&playing, &found],
                     ),
                 )
             }
-            Stage::Downloading(name) => (
-                format!("Downloading {}", label(name)),
-                format!(
-                    "{:.0} of {:.0} MB",
-                    done as f64 / 1e6,
-                    total.max(done) as f64 / 1e6
-                ),
-            ),
+            Stage::Downloading(name) => {
+                let target_name = label(name);
+                let done_mb = format!("{:.0}", done as f64 / 1e6);
+                let total_mb = format!("{:.0}", total.max(done) as f64 / 1e6);
+                (
+                    tr_fmt("starling.native.downloading", "Downloading %s", &[&target_name]),
+                    tr_fmt("starling.native.mb_progress", "%s of %s MB", &[&done_mb, &total_mb]),
+                )
+            }
             Stage::Chosen(name) => {
-                acts.push(("Restart now".into(), Act::Restart));
+                acts.push((
+                    tr_or("starling.mods.native.restart", "Restart now"),
+                    Act::Restart,
+                ));
                 danger = came_from(name).map(|host| {
-                    format!("This build came from {host}, not from Starling's server.")
+                    tr_fmt(
+                        "starling.native.chosen.custom_danger",
+                        "This build came from %s, not from Starling's server.",
+                        &[&host],
+                    )
                 });
-                let mut body = "It plays from the next start. If it closes before it shows, \
-                                Starling starts without it the time after."
-                    .to_owned();
+                let mut body = tr_or(
+                    "starling.native.ready_body",
+                    "It plays from the next start. If it closes before it shows, Starling starts \
+                     without it the time after.",
+                );
                 if name == NATIVE_LIBS && !left_out.is_empty() {
                     // Each mod's first line (a compiler's error goes on for many).
                     let firsts: Vec<&str> = left_out
                         .iter()
                         .map(|l| l.lines().next().unwrap_or(l))
                         .collect();
-                    body.push_str(&format!(
-                        " Left out, as they didn't compile (the others play without them): {}",
-                        firsts.join("; ")
+                    let joined = firsts.join("; ");
+                    body.push_str(&tr_fmt(
+                        "starling.native.left_out",
+                        " Left out, as they didn't compile (the others play without them): %s",
+                        &[&joined],
                     ));
                 }
                 (
                     if name.starts_with(COMPILED) || name == NATIVE_LIBS {
-                        "Your native mods are ready".to_owned()
+                        tr_or("starling.native.ready", "Your native mods are ready")
                     } else {
-                        format!("{} is ready", label(name))
+                        let target_name = label(name);
+                        tr_fmt("starling.native.named_ready", "%s is ready", &[&target_name])
                     },
                     body,
                 )
             }
             Stage::Failed(e) => {
-                acts.push(("Try again".into(), Act::Retry));
+                acts.push((
+                    tr_or("starling.setup.btn.try_again", "Try again"),
+                    Act::Retry,
+                ));
                 if self.client.native_builds.compile_failed && custom_host.is_none() {
-                    acts.push((USE_GITHUB.into(), Act::CompileOnGithub));
+                    acts.push((
+                        tr_or("starling.mods.native.use_github", USE_GITHUB),
+                        Act::CompileOnGithub,
+                    ));
                 }
-                ("Native mods".to_owned(), e.clone())
+                (tr_or("starling.native.title", "Native mods"), e.clone())
             }
             Stage::Warn(id) => {
-                let github = custom_host
-                    .is_none()
-                    .then(|| (USE_GITHUB.to_owned(), Act::CompileOnGithub));
-                let compile = ("Compile".to_owned(), Act::Compile);
+                let github = custom_host.is_none().then(|| {
+                    (
+                        tr_or("starling.mods.native.use_github", USE_GITHUB),
+                        Act::CompileOnGithub,
+                    )
+                });
+                let compile = (
+                    tr_or("starling.mods.native.compile", "Compile"),
+                    Act::Compile,
+                );
                 // Use GitHub pressed on the Mods page: it comes first.
                 match github {
                     Some(github) if self.client.native_builds.on_github => {
@@ -2378,51 +2439,70 @@ impl crate::game::ClientGame<'_> {
                         acts.extend(github);
                     }
                 }
-                acts.push(("Build server...".into(), Act::Server));
+                acts.push((
+                    tr_or("starling.mods.native.build_server", "Build server..."),
+                    Act::Server,
+                ));
                 danger = custom_host.map(|host| {
-                    format!(
-                        "{host} is not Starling's server. The game it sends back runs with full \
+                    tr_fmt(
+                        "starling.native.warn.custom_danger",
+                        "%s is not Starling's server. The game it sends back runs with full \
                          access, including your worlds and your signed-in account. We take no \
-                         responsibility for it."
+                         responsibility for it.",
+                        &[&host],
                     )
                 });
                 let on_github = if custom_host.is_none() {
-                    " Use GitHub compiles on GitHub's machines instead: it takes longer, and its \
-                     log is public."
+                    tr_or(
+                        "starling.native.warn.github_note",
+                        " Use GitHub compiles on GitHub's machines instead: it takes longer, and \
+                         its log is public.",
+                    )
                 } else {
-                    ""
+                    String::new()
                 };
                 let server = custom_host.map_or_else(
-                    || "Starling's build server".to_owned(),
-                    |host| format!("the build server at {host}"),
+                    || tr_or("starling.native.warn.server_default", "Starling's build server"),
+                    |host| {
+                        tr_fmt(
+                            "starling.native.warn.server_custom",
+                            "the build server at %s",
+                            &[&host],
+                        )
+                    },
                 );
                 // Compile v2 (`compile`): with Starling's own service and an APK that plays a
                 // library per mod, each comes from the mod store, built once for this game.
                 let how = if custom_host.is_none() && loads_store_builds() {
-                    format!(
-                        "Starling downloads a library of each native mod turned on, made for \
-                         this game, from its mod store; {server} compiles the ones the store \
-                         doesn't have yet, in a few minutes. Then the game restarts with them."
+                    tr_fmt(
+                        "starling.native.warn.store",
+                        "Starling downloads a library of each native mod turned on, made for this \
+                         game, from its mod store; %s compiles the ones the store doesn't have \
+                         yet, in a few minutes. Then the game restarts with them.",
+                        &[&server],
                     )
                 } else {
-                    format!(
-                        "It is sent to {server}, which compiles the game with your native mods \
-                         in a few minutes; then the game restarts with them."
+                    tr_fmt(
+                        "starling.native.warn.whole",
+                        "It is sent to %s, which compiles the game with your native mods in a few \
+                         minutes; then the game restarts with them.",
+                        &[&server],
                     )
                 };
                 (
-                    format!("Compile {id}?"),
-                    format!(
+                    tr_fmt("starling.native.warn.title", "Compile %s?", &[&id]),
+                    tr_fmt(
+                        "starling.native.warn.body",
                         "A native mod runs with the game's full access: it can do anything the \
-                         game can on this phone, so only compile mods you trust. {how} If it \
-                         closes before it shows, Starling starts without it the time \
-                         after.{on_github}"
+                         game can on this phone, so only compile mods you trust. %s If it closes \
+                         before it shows, Starling starts without it the time after.%s",
+                        &[&how, &on_github],
                     ),
                 )
             }
             Stage::Compiling => unreachable!("drawn by draw_compiling"),
         };
-        acts.push(("Close".into(), Act::Close));
+        acts.push((tr_or("starling.native.close", "Close"), Act::Close));
         let mut ui = Ui::new(&self.client.gui.atlas, batch, (-1.0, -1.0));
         let (w, h) = (ui.w, ui.h);
         ui.fill(0.0, 0.0, w, h, color::with_alpha(color::bg(), 0.72));
@@ -2527,7 +2607,13 @@ impl crate::game::ClientGame<'_> {
             match s.building_since {
                 Some(since) => {
                     let seconds = since.elapsed().as_secs();
-                    format!("Compiling: {}:{:02}", seconds / 60, seconds % 60)
+                    let mins = seconds / 60;
+                    let secs = format!("{:02}", seconds % 60);
+                    tr_fmt(
+                        "starling.native.compiling_time",
+                        "Compiling: %s:%s",
+                        &[&mins, &secs],
+                    )
                 }
                 None => s.status.clone(),
             }
@@ -2560,17 +2646,22 @@ impl crate::game::ClientGame<'_> {
             rect[0] + rect[2] / 2.0,
             rect[1] + (rect[3] - 13.0) / 2.0 - 2.0,
             color::text(),
-            "Hide",
+            &tr_or("starling.native.hide", "Hide"),
         );
         let other = [rect[0] - hide_w - 8.0, rect[1], hide_w, rect[3]];
         ui.rounded(other[0], other[1], other[2], other[3], 8.0, color::raised());
+        let switch_label = if card.digging {
+            tr_or("starling.native.fish", "Fish")
+        } else {
+            tr_or("starling.native.mine", "Mine")
+        };
         ui.text_centered(
             Face::Semibold,
             13.0,
             other[0] + other[2] / 2.0,
             other[1] + (other[3] - 13.0) / 2.0 - 2.0,
             color::text(),
-            if card.digging { "Fish" } else { "Mine" },
+            &switch_label,
         );
         ui.finish();
         *self.client.native_builds.buttons.borrow_mut() =

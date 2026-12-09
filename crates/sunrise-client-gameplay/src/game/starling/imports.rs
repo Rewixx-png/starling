@@ -234,13 +234,16 @@ impl Imports {
         match event {
             Event::Receiving { name, bytes } => self.show(
                 now,
-                "Receiving a file",
+                &super::setup::tr_or("starling.imports.receiving", "Receiving a file"),
                 format!("{} · {:.0} MB", shown(&name), bytes as f64 / 1e6),
                 State::Working,
             ),
-            Event::Installing { name } => {
-                self.show(now, "Importing", shown(&name).to_owned(), State::Working)
-            }
+            Event::Installing { name } => self.show(
+                now,
+                &super::setup::tr_or("starling.imports.importing", "Importing"),
+                shown(&name).to_owned(),
+                State::Working,
+            ),
             Event::Done(installed) => {
                 log::info!("Sunrise: import: {}", installed.message);
                 finished = Some(installed.kind);
@@ -256,7 +259,12 @@ impl Imports {
             }
             Event::Failed { name, error } => {
                 log::warn!("Sunrise: import of {name} failed: {error}");
-                self.show(now, "Could not import", error, State::Failed);
+                self.show(
+                    now,
+                    &super::setup::tr_or("starling.imports.failed", "Could not import"),
+                    error,
+                    State::Failed,
+                );
             }
         }
         finished
@@ -301,7 +309,12 @@ impl Imports {
 
     /// The banner says what went wrong.
     pub(super) fn say_failed(&mut self, detail: String) {
-        self.show(Instant::now(), "Could not import", detail, State::Failed);
+        self.show(
+            Instant::now(),
+            &super::setup::tr_or("starling.imports.failed", "Could not import"),
+            detail,
+            State::Failed,
+        );
     }
 
     /// The sounds since the last call, for the caller's audio.
