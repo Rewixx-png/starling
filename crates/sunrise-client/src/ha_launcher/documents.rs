@@ -28,6 +28,8 @@ struct Request {
 }
 struct Conflict {
     kind: Kind,
+    home: PathBuf,
+    native_mod_id: Option<String>,
     staged: PathBuf,
     target: PathBuf,
 }
@@ -232,7 +234,9 @@ pub fn export_file(
         .ok()
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let saf_folder = if rel_str.contains("sunrise-mods") {
+    let saf_folder = if rel_str.contains("sunrise-native-mods") {
+        crate::ha_launcher::document_store::folder_id(profile, "native-mods")
+    } else if rel_str.contains("sunrise-mods") {
         crate::ha_launcher::document_store::folder_id(profile, "mods")
     } else if rel_str.contains("resourcepacks") {
         crate::ha_launcher::document_store::folder_id(profile, "packs")
@@ -491,11 +495,23 @@ fn stage(request: Request, mut input: std::fs::File, name: String) -> Result<()>
         let native_shader = content_files::validate(&staged, request.kind, &name, || {
             CANCEL.load(Ordering::Relaxed)
         })?;
+        let mut target_dir = dir.clone();
+        let mut native_mod_id: Option<String> = None;
         let name = if request.kind == Kind::Mods {
-            format!(
-                "{}.smod",
-                sunrise_mod_package::Package::read(&staged)?.manifest.id
-            )
+            let pkg = sunrise_mod_package::Package::read(&staged)?;
+            let id = pkg.manifest.id.clone();
+            if pkg.is_native() {
+                target_dir = request.home.join(sunrise_mod_package::mod_list::NATIVE_DIR);
+                std::fs::create_dir_all(&target_dir)?;
+                if std::fs::symlink_metadata(&target_dir)?
+                    .file_type()
+                    .is_symlink()
+                {
+                    return Err(tr("Refusing a redirected content directory").into());
+                }
+                native_mod_id = Some(id.clone());
+            }
+            format!("{id}.smod")
         } else if native_shader || name.to_ascii_lowercase().ends_with(".sshader") {
             let pack = sunrise_shader_api::Pack::read(&staged)?;
             sunrise_shader_api::check(&pack).map_err(|e| {
@@ -513,10 +529,12 @@ fn stage(request: Request, mut input: std::fs::File, name: String) -> Result<()>
         if CANCEL.load(Ordering::Relaxed) {
             return Err(tr("Import cancelled").into());
         }
-        let target = dir.join(name);
+        let target = target_dir.join(name);
         if target.exists() {
             STATE.lock().unwrap_or_else(|e| e.into_inner()).conflict = Some(Conflict {
                 kind: request.kind,
+                home: request.home.clone(),
+                native_mod_id,
                 staged: staged.clone(),
                 target,
             });
@@ -526,16 +544,30 @@ fn stage(request: Request, mut input: std::fs::File, name: String) -> Result<()>
             );
         } else {
             move_into(&staged, &target)?;
-            imported(
-                trf(
-                    "Imported {file} into {kind}. Enable it in game settings.",
-                    &[
-                        ("file", &target.file_name().unwrap_or_default().to_string_lossy()),
-                        ("kind", tr(request.kind.label())),
-                    ],
-                ),
-                request.kind,
-            );
+            if let Some(ref id) = native_mod_id {
+                finalize_native_mod_import(&request.home, id);
+                imported(
+                    trf(
+                        "Imported native mod {file}. Open Options > Mods > Compile in game to build it.",
+                        &[(
+                            "file",
+                            &target.file_name().unwrap_or_default().to_string_lossy(),
+                        )],
+                    ),
+                    request.kind,
+                );
+            } else {
+                imported(
+                    trf(
+                        "Imported {file} into {kind}. Enable it in game settings.",
+                        &[
+                            ("file", &target.file_name().unwrap_or_default().to_string_lossy()),
+                            ("kind", tr(request.kind.label())),
+                        ],
+                    ),
+                    request.kind,
+                );
+            }
         }
         Ok(())
     })();
@@ -544,6 +576,20 @@ fn stage(request: Request, mut input: std::fs::File, name: String) -> Result<()>
     }
     result
 }
+/// Cleans up any stale misplaced native `.smod` in `sunrise-mods/` and enables the native mod
+/// in `sunrise-mods.txt` so both Installed and in-game Options > Mods > Compile see it.
+fn finalize_native_mod_import(home: &Path, mod_id: &str) {
+    let stale = home
+        .join(sunrise_mod_package::mod_list::DIR)
+        .join(format!("{mod_id}.smod"));
+    if std::fs::symlink_metadata(&stale).is_ok_and(|m| m.is_file() && !m.file_type().is_symlink())
+        && sunrise_mod_package::Package::read(&stale).is_ok_and(|pkg| pkg.is_native())
+    {
+        let _ = std::fs::remove_file(&stale);
+    }
+    let _ = crate::ha_launcher::browser::java::set_enabled(home, mod_id, true);
+}
+
 /// Move a file staged in the app's cache to `target` in the game folder. The two are often on
 /// different filesystems (the cache in the app's own storage, the folder in shared storage), where
 /// a rename fails with "Cross-device link" (EXDEV, #979): then it is copied beside `target` and
@@ -624,10 +670,26 @@ pub fn resolve(choice: Choice) {
         Ok(())
     })();
     match result {
-        Ok(()) => imported(
-            tr("Import completed. Enable it in Installed or game settings."),
-            c.kind,
-        ),
+        Ok(()) => {
+            if let Some(ref id) = c.native_mod_id {
+                finalize_native_mod_import(&c.home, id);
+                imported(
+                    trf(
+                        "Imported native mod {file}. Open Options > Mods > Compile in game to build it.",
+                        &[(
+                            "file",
+                            &c.target.file_name().unwrap_or_default().to_string_lossy(),
+                        )],
+                    ),
+                    c.kind,
+                );
+            } else {
+                imported(
+                    tr("Import completed. Enable it in Installed or game settings."),
+                    c.kind,
+                );
+            }
+        }
         Err(e) => {
             let _ = std::fs::remove_file(c.staged);
             notice_error(trf("Import failed: {error}", &[("error", &e.to_string())]));

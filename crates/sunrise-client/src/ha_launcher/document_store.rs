@@ -74,6 +74,7 @@ fn resolve(home: &Path, id: &str) -> io::Result<PathBuf> {
         };
         let (folder, label) = match parts.next() {
             Some("mods") => ("sunrise-mods", "Mods"),
+            Some("native-mods") => ("sunrise-native-mods", "Native Mods"),
             Some("packs") => ("resourcepacks", "Resource Packs"),
             Some("shaders") => ("shaderpacks", "Shader Packs"),
             Some("worlds") => ("saves", "Worlds"),
@@ -171,6 +172,7 @@ pub fn is_protected_root_folder(rel_path: &str) -> bool {
             clean,
             "saves"
                 | "sunrise-mods"
+                | "sunrise-native-mods"
                 | "resourcepacks"
                 | "shaderpacks"
                 | "controls"

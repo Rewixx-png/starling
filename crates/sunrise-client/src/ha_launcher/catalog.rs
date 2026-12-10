@@ -784,6 +784,43 @@ fn package_mod_id(path: &Path, file_name: &str) -> String {
     };
     manifest().unwrap_or_else(|| stem.to_owned())
 }
+
+/// Moves a misplaced native `.smod` out of `sunrise-mods/` into `sunrise-native-mods/<id>.smod`
+/// so the game's Options > Mods > Compile flow discovers it. Content-only `.smod` files stay put.
+fn migrate_misplaced_native_mod(
+    game: &Path,
+    src: &Path,
+    on: &mut crate::ha_launcher::client::mod_list::ModList,
+) -> bool {
+    let Ok(pkg) = sunrise_mod_package::Package::read(src) else {
+        return false;
+    };
+    if !pkg.is_native() {
+        return false;
+    }
+    let native_dir = game.join(sunrise_mod_package::mod_list::NATIVE_DIR);
+    if std::fs::create_dir_all(&native_dir).is_err() {
+        return false;
+    }
+    if std::fs::symlink_metadata(&native_dir).is_ok_and(|m| m.file_type().is_symlink()) {
+        return false;
+    }
+    let id = pkg.manifest.id;
+    let dst = native_dir.join(format!("{id}.smod"));
+    if dst.exists() {
+        let _ = std::fs::remove_file(src);
+    } else if std::fs::rename(src, &dst).is_err() {
+        if std::fs::copy(src, &dst).is_err() {
+            return false;
+        }
+        let _ = std::fs::remove_file(src);
+    }
+    if !on.disabled.contains(&id) && !on.enabled.contains(&id) {
+        on.enabled.insert(id);
+        let _ = on.save(game);
+    }
+    true
+}
 impl Catalog {
     pub fn new(home: &Path) -> Self {
         let config = Config::load(home);
@@ -879,7 +916,7 @@ impl Catalog {
             .filter(|e| game.join(&e.file).exists())
             .map(|e| (e.source, e.project.clone()))
             .collect();
-        let on = crate::ha_launcher::client::mod_list::ModList::load(&game);
+        let mut on = crate::ha_launcher::client::mod_list::ModList::load(&game);
         self.bundled_enabled = on.enabled.difference(&on.disabled).cloned().collect();
         let settings =
             crate::ha_launcher::client::settings::Settings::load(&game.join("options.txt"));
@@ -899,6 +936,12 @@ impl Catalog {
                         || (kind == crate::ha_launcher::client::content_files::Kind::Mods
                             && name.to_ascii_lowercase().ends_with(".jar")));
                 if !valid {
+                    continue;
+                }
+                if kind == crate::ha_launcher::client::content_files::Kind::Mods
+                    && name.to_ascii_lowercase().ends_with(".smod")
+                    && migrate_misplaced_native_mod(&game, &entry.path(), &mut on)
+                {
                     continue;
                 }
                 let mod_id = if kind == crate::ha_launcher::client::content_files::Kind::Mods {
@@ -1026,6 +1069,10 @@ impl Catalog {
                     continue;
                 }
                 let mod_id = package_mod_id(&entry.path(), &name);
+                let title = sunrise_mod_package::Package::read(&entry.path())
+                    .ok()
+                    .map(|p| format!("{} ({})", p.manifest.name, p.manifest.version))
+                    .unwrap_or_else(|| mod_id.clone());
                 let size_bytes = entry.metadata().map(|m| m.len()).unwrap_or(0);
                 let format = if name.ends_with(".hnmod") {
                     tr("Sunrise Native Mod (.hnmod)")
@@ -1035,8 +1082,8 @@ impl Catalog {
                 self.local.push(LocalItem {
                     kind: crate::ha_launcher::client::content_files::Kind::Mods,
                     file: rel,
-                    title: mod_id.clone(),
-                    enabled: on.enabled.contains(&mod_id) && !on.disabled.contains(&mod_id),
+                    title,
+                    enabled: !on.disabled.contains(&mod_id),
                     size_bytes,
                     badge: tr("MOD"),
                     subtitle: format!("{format}  •  {}  •  {name}", format_file_size(size_bytes)),
@@ -1867,18 +1914,44 @@ impl Catalog {
             std::fs::write(&stage, bytes).map_err(|e| e.to_string())?;
             let result = (|| {
                 let package = sunrise_mod_package::Package::read(&stage)?;
-                let destination = dir.join(format!("{}.smod", package.manifest.id));
+                let native = package.is_native();
+                let dest_dir = if native {
+                    let native_dir = game.join(sunrise_mod_package::mod_list::NATIVE_DIR);
+                    std::fs::create_dir_all(&native_dir).map_err(|e| e.to_string())?;
+                    native_dir
+                } else {
+                    dir.clone()
+                };
+                let destination = dest_dir.join(format!("{}.smod", package.manifest.id));
                 if destination.exists() {
                     std::fs::copy(&destination, destination.with_extension("smod.previous"))
                         .map_err(|e| e.to_string())?;
                 }
-                std::fs::rename(&stage, destination).map_err(|e| e.to_string())?;
+                std::fs::rename(&stage, &destination).map_err(|e| e.to_string())?;
+                if native {
+                    let stale = dir.join(format!("{}.smod", package.manifest.id));
+                    if stale.is_file()
+                        && sunrise_mod_package::Package::read(&stale)
+                            .is_ok_and(|p| p.is_native())
+                    {
+                        let _ = std::fs::remove_file(&stale);
+                    }
+                    let _ = browser::java::set_enabled(&game, &package.manifest.id, true);
+                }
                 *progress.lock().unwrap_or_else(|e| e.into_inner()) = 1.0;
-                Ok(Reply::Done(
+                let msg = if native {
+                    trf(
+                        "Installed native mod {name}. Open Options > Mods > Compile in game to build it.",
+                        &[("name", &package.manifest.name)],
+                    )
+                } else {
                     trf(
                         "Installed {name}. Enable it in Installed after reviewing its capabilities in game Mods.",
                         &[("name", &package.manifest.name)],
-                    ),
+                    )
+                };
+                Ok(Reply::Done(
+                    msg,
                     crate::ha_launcher::client::content_files::Kind::Mods,
                 ))
             })();
