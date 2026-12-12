@@ -1,5 +1,5 @@
 //! Native account panel; authentication is shared with the desktop launcher.
-use super::pages::{Action, button};
+use super::pages::{Action, button, icon_action_button, wrap_text_lines};
 use crate::ha_launcher::account::{self, Account, Accounts, Secrets, SignIn, SignInState};
 use crate::ha_launcher::client::ui_theme::{Face, Icon, Ui, color};
 use crate::ha_launcher::i18n::{tr, trf};
@@ -81,6 +81,12 @@ impl Login {
                 .is_some_and(|s| serde_json::from_str::<Secrets>(&s).is_ok())
         });
     }
+    /// Present the next step from the loaded account selection. Play still checks
+    /// ownership against the current account store before launch.
+    pub(super) fn needs_sign_in(&self) -> bool {
+        !starling_account::OFFLINE && self.profile.is_none()
+    }
+
     fn provider_name(&self) -> &'static str {
         self.profile
             .as_deref()
@@ -145,9 +151,10 @@ impl Login {
                     }
                 }))
         {
-            self.message =
-                tr("Register our Microsoft public client application first, then enter its client ID.")
-                    .into();
+            self.message = tr(
+                "Register our Microsoft public client application first, then enter its client ID.",
+            )
+            .into();
             return;
         }
         self.message.clear();
@@ -229,7 +236,10 @@ impl Login {
                 .remove_when_idle(account::store(), &a.key())
                 .and_then(|_| accounts.save())
             {
-                Ok(()) => tr("Signed out. Offline play is available.").into(),
+                Ok(()) if starling_account::OFFLINE => {
+                    tr("Signed out. Offline play is available.").into()
+                }
+                Ok(()) => tr("Signed out.").into(),
                 Err(e) => e,
             };
         }
@@ -278,7 +288,18 @@ impl Login {
         action: Action,
     ) {
         let [x, y, w, h] = rect;
-        ui.rounded(x, y, w, h, 14.0, login_surface());
+        ui.rounded(
+            x,
+            y,
+            w,
+            h,
+            14.0,
+            if current {
+                login_accent_soft()
+            } else {
+                login_surface()
+            },
+        );
         ui.border(
             x,
             y,
@@ -335,10 +356,28 @@ impl Login {
         modal_anim: f32,
     ) {
         targets.clear();
-        let modal_t = modal_anim.clamp(0.2, 1.0);
+        let modal_t = modal_anim.clamp(0.2, 1.05);
         let scale_in = 0.95 + 0.05 * modal_t;
         let w = (ui.w - 24.0).min(620.0) * scale_in;
-        let h = (ui.h - 20.0).min(600.0) * scale_in;
+        let offline_rows = usize::from(starling_account::OFFLINE);
+        let account_rows = offline_rows + self.saved_accounts.len().min(3);
+        let providers = 1 + 2 * offline_rows + usize::from(account_rows > 0);
+        let columns = if providers == 1 || (ui.w < 528.0 && ui.h >= 416.0) {
+            1usize
+        } else {
+            2
+        };
+        let rows = providers.div_ceil(columns);
+        let height = if self.providers {
+            98.0 + rows as f32 * 82.0
+        } else if self.choosing {
+            152.0 + 62.0 * account_rows.max(1) as f32
+        } else if self.offline {
+            350.0
+        } else {
+            510.0
+        };
+        let h = (ui.h - 20.0).min(height) * scale_in;
         let x = (ui.w - w) * 0.5;
         let mut y = (ui.h - h) * 0.5 + (1.0 - modal_t) * 14.0;
         if editing.is_some()
@@ -369,7 +408,12 @@ impl Login {
         ui.border(x, y, w, h, 26.0, login_border());
 
         let (title, subtitle): (&str, String) = if self.providers {
-            (tr("Accounts"), tr("Choose how you want to play").into())
+            let note = if self.needs_sign_in() {
+                tr("Use the Microsoft account that owns the game")
+            } else {
+                tr("Choose how you want to play")
+            };
+            (tr("Accounts"), note.into())
         } else if self.choosing {
             let line = if let Some(name) = &self.profile {
                 if self.signed_in {
@@ -380,8 +424,10 @@ impl Login {
                 } else {
                     trf("Sign in required for {name}", &[("name", name)])
                 }
-            } else {
+            } else if starling_account::OFFLINE {
                 tr("Choose an account or play offline").into()
+            } else {
+                tr("Choose an account").into()
             };
             (tr("Your accounts"), line)
         } else if self.ely {
@@ -406,7 +452,8 @@ impl Login {
             };
             (tr("Microsoft account"), line)
         };
-        if !self.providers {
+        let show_back = !self.providers && !(self.choosing && self.signed_in);
+        if show_back {
             let back = [x + 16.0, y + 16.0, 38.0, 38.0];
             ui.rounded(
                 back[0],
@@ -442,7 +489,7 @@ impl Login {
             login_text(),
         );
         targets.push((close, Action::CloseLogin));
-        let text_x = if self.providers { x + 22.0 } else { x + 64.0 };
+        let text_x = if show_back { x + 64.0 } else { x + 22.0 };
         let header_max = (x + w - 70.0 - text_x).max(70.0);
         ui.text_clipped(
             Face::SemiBold,
@@ -471,99 +518,98 @@ impl Login {
         let field_h = ((content_h - 116.0) / 3.0 - gap).clamp(42.0, 56.0);
 
         if self.providers {
-            let gap = 12.0;
-            let cw = ((w - 40.0 - gap) * 0.5).max(120.0);
-            let ch = ((content_h - 54.0 - gap) * 0.5).clamp(84.0, 96.0);
-            for (i, (label, note, action, mark)) in [
+            let gap = 10.0;
+            let cw = (w - 40.0 + gap) / columns as f32 - gap;
+            let ch = (content_h + gap) / rows as f32 - gap;
+            for (i, (label, note, action, icon)) in [
                 (
                     tr("Microsoft"),
                     tr("Xbox and Minecraft"),
                     Action::MicrosoftAccount,
-                    "M",
+                    Icon::MicrosoftGrid,
                 ),
-                ("Ely.by", tr("Alternative auth"), Action::ElySignIn, "E"),
+                (
+                    tr("Ely.by"),
+                    tr("Alternative auth"),
+                    Action::ElySignIn,
+                    Icon::Shirt,
+                ),
                 (
                     tr("Offline"),
                     tr("Play without signing in"),
                     Action::OfflineAccount,
-                    "O",
+                    Icon::Gamepad,
                 ),
                 (
                     tr("Saved accounts"),
                     tr("Switch account"),
                     Action::SavedAccounts,
-                    "S",
+                    Icon::Copy,
                 ),
             ]
             .into_iter()
-            // The online build (starling_account::OFFLINE off) has no Ely.by or offline choice.
-            .filter(|(_, _, action, _)| {
-                starling_account::OFFLINE
-                    || !matches!(action, Action::ElySignIn | Action::OfflineAccount)
+            .filter(|(_, _, action, _)| match action {
+                Action::ElySignIn | Action::OfflineAccount => starling_account::OFFLINE,
+                Action::SavedAccounts => account_rows > 0,
+                _ => true,
             })
             .enumerate()
             {
-                let cx = x + 20.0 + (i % 2) as f32 * (cw + gap);
-                let cy = content_y + (i / 2) as f32 * (ch + gap);
-                ui.rounded(cx, cy, cw, ch, 16.0, login_surface());
-                ui.border(cx, cy, cw, ch, 16.0, login_border());
-                ui.rounded(cx + 14.0, cy + 14.0, 34.0, 34.0, 11.0, login_accent_soft());
-                ui.text(
-                    Face::SemiBold,
-                    15.0,
-                    cx + 23.0,
-                    cy + 21.0,
-                    login_accent(),
-                    mark,
-                );
+                let cx = x + 20.0 + (i % columns) as f32 * (cw + gap);
+                let cy = content_y + (i / columns) as f32 * (ch + gap);
+                let mid = cy + ch * 0.5;
+                ui.rounded(cx, cy, cw, ch, 14.0, theme.surface);
+                let left = if cw >= 182.0 {
+                    ui.rounded(cx + 12.0, mid - 18.0, 36.0, 36.0, 11.0, theme.accent_soft);
+                    ui.icon(icon, cx + 19.0, mid - 11.0, 22.0, theme.accent);
+                    cx + 58.0
+                } else {
+                    cx + 10.0
+                };
+                let room = cx + cw - left - 12.0;
                 ui.text_clipped(
                     Face::SemiBold,
-                    15.0,
-                    cx + 14.0,
-                    cy + 50.0,
-                    (cw - 28.0).max(40.0),
-                    login_text(),
+                    14.0,
+                    left,
+                    mid - 20.0,
+                    room,
+                    theme.text_primary,
                     label,
                 );
-                let note = ui.fit_text(Face::Regular, 11.5, note, cw - 28.0);
-                ui.text(
+                ui.text_clipped(
                     Face::Regular,
                     11.5,
-                    cx + 14.0,
-                    cy + 68.0,
-                    login_muted(),
-                    &note,
+                    left,
+                    mid + 2.0,
+                    room,
+                    theme.text_muted,
+                    note,
                 );
                 targets.push(([cx, cy, cw, ch], action));
             }
-            button(
-                ui,
-                targets,
-                [x + 20.0, footer_y, w - 40.0, 42.0],
-                tr("Close"),
-                Action::CloseLogin,
-                false,
-            );
             return;
         }
 
         if self.choosing {
-            let row_h = ((footer_y - content_y - 26.0) / 4.0).clamp(36.0, 56.0);
-            let offline_current = self.profile.is_none();
-            let offline_label = if offline_name.trim().is_empty() {
-                tr("Offline player")
-            } else {
-                offline_name
-            };
-            self.account_row(
-                ui,
-                targets,
-                [x + 20.0, content_y, w - 40.0, row_h],
-                offline_label,
-                tr("Offline profile"),
-                offline_current,
-                Action::SelectOffline,
-            );
+            let accounts = account_rows.max(1) as f32;
+            let row_h = ((footer_y - content_y - 10.0) / accounts - 6.0).clamp(38.0, 56.0);
+            if starling_account::OFFLINE {
+                let offline_current = self.profile.is_none();
+                let offline_label = if offline_name.trim().is_empty() {
+                    tr("Offline player")
+                } else {
+                    offline_name
+                };
+                self.account_row(
+                    ui,
+                    targets,
+                    [x + 20.0, content_y, w - 40.0, row_h],
+                    offline_label,
+                    tr("Offline profile"),
+                    offline_current,
+                    Action::SelectOffline,
+                );
+            }
             for (row, (index, account)) in self
                 .saved_accounts
                 .iter()
@@ -573,12 +619,12 @@ impl Login {
                 .enumerate()
             {
                 let detail = if account.provider == account::Provider::Ely {
-                    "Ely.by"
+                    tr("Ely.by")
                 } else {
-                    "Microsoft"
+                    tr("Microsoft")
                 };
                 let current = self.profile.as_deref() == Some(account.name.as_str());
-                let cy = content_y + (row + 1) as f32 * (row_h + 6.0);
+                let cy = content_y + (row + offline_rows) as f32 * (row_h + 6.0);
                 self.account_row(
                     ui,
                     targets,
@@ -589,26 +635,40 @@ impl Login {
                     Action::SelectAccount(index),
                 );
             }
-            let nav = 36.0;
-            button(
-                ui,
-                targets,
-                [x + 20.0, footer_y, nav, 38.0],
-                "<",
-                Action::SavedPage(false),
-                false,
-            );
-            button(
-                ui,
-                targets,
-                [x + 20.0 + nav + 6.0, footer_y, nav, 38.0],
-                ">",
-                Action::SavedPage(true),
-                false,
-            );
-            let after = x + 20.0 + 2.0 * (nav + 6.0) + 8.0;
+            let mut after = x + 20.0;
+            if self.saved_accounts.len() > 3 {
+                for (next, icon, enabled) in [
+                    (false, Icon::ArrowLeft, self.account_offset > 0),
+                    (
+                        true,
+                        Icon::ArrowRight,
+                        self.account_offset + 3 < self.saved_accounts.len(),
+                    ),
+                ] {
+                    let rect = [after, footer_y, 38.0, 38.0];
+                    if enabled {
+                        icon_action_button(
+                            ui,
+                            targets,
+                            rect,
+                            theme.surface_bright,
+                            icon,
+                            Action::SavedPage(next),
+                        );
+                    } else {
+                        ui.icon(
+                            icon,
+                            after + 10.0,
+                            footer_y + 10.0,
+                            18.0,
+                            color::with_alpha(theme.text_muted, 0.5),
+                        );
+                    }
+                    after += 44.0;
+                }
+            }
             let rest = x + w - 20.0 - after;
-            let add_w = (rest - 8.0) * 0.5;
+            let add_w = (rest - 8.0) * 0.61;
             button(
                 ui,
                 targets,
@@ -709,14 +769,6 @@ impl Login {
                 Action::SubmitEly,
                 true,
             );
-            button(
-                ui,
-                targets,
-                [x + 20.0, footer_y - 48.0, w - 40.0, 36.0],
-                tr("Back to accounts"),
-                Action::Account,
-                false,
-            );
             return;
         }
 
@@ -771,41 +823,41 @@ impl Login {
                 Action::SelectOffline,
                 true,
             );
-            button(
-                ui,
-                targets,
-                [x + 20.0, footer_y - 48.0, w - 40.0, 36.0],
-                tr("Back to accounts"),
-                Action::Account,
-                false,
-            );
             return;
         }
 
-        // Microsoft
-        let card_h = 84.0;
+        // Keep the footer clear when a device code or a message is present.
+        let compact = h < 420.0;
+        let card_h = if compact { 60.0 } else { 84.0 };
         let card = [x + 20.0, content_y, w - 40.0, card_h];
         ui.rounded(card[0], card[1], card[2], card[3], 16.0, login_surface());
         ui.border(card[0], card[1], card[2], card[3], 16.0, login_border());
         let display_name = self.profile.as_deref().unwrap_or(offline_name);
-        ui.avatar_head_2d(card[0] + 14.0, card[1] + 14.0, 56.0, display_name);
-        let name_x = card[0] + 84.0;
-        let fitted = ui.fit_text(Face::SemiBold, 17.0, display_name, card[2] - 100.0);
+        let avatar = if compact { 40.0 } else { 56.0 };
+        ui.avatar_head_2d(
+            card[0] + 12.0,
+            card[1] + (card_h - avatar) * 0.5,
+            avatar,
+            display_name,
+        );
+        let name_x = card[0] + avatar + 24.0;
+        let name_width = card[2] - avatar - 36.0;
+        let fitted = ui.fit_text(Face::SemiBold, 17.0, display_name, name_width);
         ui.text(
             Face::SemiBold,
             17.0,
             name_x,
-            card[1] + 14.0,
+            card[1] + if compact { 6.0 } else { 12.0 },
             login_text(),
             &fitted,
         );
         let status = self.status(offline_name);
-        let fitted = ui.fit_text(Face::Regular, 12.5, &status, card[2] - 100.0);
+        let fitted = ui.fit_text(Face::Regular, 12.5, &status, name_width);
         ui.text(
             Face::Regular,
             12.5,
             name_x,
-            card[1] + 40.0,
+            card[1] + if compact { 31.0 } else { 39.0 },
             if self.signed_in {
                 login_accent()
             } else {
@@ -813,23 +865,24 @@ impl Login {
             },
             &fitted,
         );
-        ui.text_clipped(
-            Face::Regular,
-            11.0,
-            name_x,
-            card[1] + 60.0,
-            (card[2] - 100.0).max(60.0),
-            login_muted(),
-            if self.signed_in {
-                tr("Microsoft · Connected")
-            } else {
-                tr("Microsoft · Not connected")
-            },
-        );
-
-        let mut row_y = content_y + card_h + 12.0;
+        if !compact {
+            ui.text_clipped(
+                Face::Regular,
+                11.0,
+                name_x,
+                card[1] + 60.0,
+                (card[2] - 100.0).max(60.0),
+                login_muted(),
+                if self.signed_in {
+                    tr("Microsoft · Connected")
+                } else {
+                    tr("Microsoft · Not connected")
+                },
+            );
+        }
+        let mut row_y = content_y + card_h + 10.0;
         if let Some(SignInState::Code(code)) = &self.state {
-            let code_h = 84.0;
+            let code_h = if compact { 60.0 } else { 84.0 };
             ui.rounded(
                 x + 20.0,
                 row_y,
@@ -843,44 +896,28 @@ impl Login {
                 Face::Regular,
                 11.0,
                 x + 34.0,
-                row_y + 12.0,
+                row_y + if compact { 5.0 } else { 12.0 },
                 login_muted(),
                 tr("SIGN-IN CODE"),
             );
             ui.text(
                 Face::SemiBold,
-                28.0,
+                if compact { 23.0 } else { 28.0 },
                 x + 34.0,
-                row_y + 30.0,
+                row_y + if compact { 21.0 } else { 30.0 },
                 login_text(),
                 &code.user_code,
             );
             row_y += code_h + 10.0;
-            let half = (w - 52.0) * 0.5;
-            button(
-                ui,
-                targets,
-                [x + 20.0, row_y, half, 38.0],
-                tr("Copy code"),
-                Action::CopyLoginCode,
-                false,
-            );
-            button(
-                ui,
-                targets,
-                [x + 32.0 + half, row_y, half, 38.0],
-                tr("Open browser"),
-                Action::LoginLink,
-                false,
-            );
-            row_y += 46.0;
         } else {
             let text = if self.signed_in {
                 tr("Your account is saved on this device. Sessions renew automatically.")
             } else {
                 tr("You sign in inside Microsoft's browser; this app never sees your password.")
             };
-            row_y = paragraph(ui, x + 20.0, row_y, w - 40.0, text, login_muted(), 2) + 8.0;
+            if !compact || self.message.is_empty() {
+                row_y = paragraph(ui, x + 20.0, row_y, w - 40.0, text, login_muted(), 2) + 8.0;
+            }
         }
         let message = if matches!(&self.state, Some(SignInState::Starting)) {
             tr("Requesting a sign-in code...")
@@ -888,7 +925,8 @@ impl Login {
             self.message.as_str()
         };
         if !message.is_empty() {
-            row_y = paragraph(ui, x + 20.0, row_y, w - 40.0, message, login_text(), 2) + 4.0;
+            let lines = ((footer_y - 50.0 - row_y) / 18.0).clamp(0.0, 3.0) as usize;
+            row_y = paragraph(ui, x + 20.0, row_y, w - 40.0, message, login_text(), lines) + 4.0;
         }
         if self.message.contains("not approved by Mojang") && row_y + 30.0 < footer_y - 54.0 {
             button(
@@ -900,7 +938,8 @@ impl Login {
                 false,
             );
         }
-        let (label, action) = if matches!(&self.state, Some(SignInState::Code(_))) {
+        let has_code = matches!(&self.state, Some(SignInState::Code(_)));
+        let (label, action) = if has_code {
             (tr("Copy code and open browser"), Action::LoginLink)
         } else if self.pending() {
             (tr("Restart browser sign-in"), Action::SignIn)
@@ -922,8 +961,16 @@ impl Login {
             ui,
             targets,
             [x + 20.0, footer_y - 48.0, half, 38.0],
-            tr("Device code"),
-            Action::DeviceSignIn,
+            if has_code {
+                tr("Copy code")
+            } else {
+                tr("Device code")
+            },
+            if has_code {
+                Action::CopyLoginCode
+            } else {
+                Action::DeviceSignIn
+            },
             false,
         );
         let (second_label, second_action) = if self.pending() {
@@ -953,30 +1000,9 @@ impl Drop for Login {
 }
 
 fn paragraph(ui: &mut Ui, x: f32, y: f32, w: f32, text: &str, tone: u32, max_lines: usize) -> f32 {
-    let mut line = String::new();
-    let mut row = 0usize;
-    for word in text.split_whitespace() {
-        let candidate = if line.is_empty() {
-            word.to_owned()
-        } else {
-            format!("{line} {word}")
-        };
-        if !line.is_empty() && ui.measure(Face::Regular, 12.5, &candidate) > w {
-            ui.text(Face::Regular, 12.5, x, y + row as f32 * 18.0, tone, &line);
-            row += 1;
-            line.clear();
-            if row >= max_lines {
-                break;
-            }
-        }
-        if !line.is_empty() {
-            line.push(' ');
-        }
-        line.push_str(word);
+    let lines = wrap_text_lines(ui, Face::Regular, 12.5, text, w);
+    for (row, line) in lines.iter().take(max_lines).enumerate() {
+        ui.text_clipped(Face::Regular, 12.5, x, y + row as f32 * 18.0, w, tone, line);
     }
-    if row < max_lines && !line.is_empty() {
-        ui.text(Face::Regular, 12.5, x, y + row as f32 * 18.0, tone, &line);
-        row += 1;
-    }
-    y + row as f32 * 18.0
+    y + lines.len().min(max_lines) as f32 * 18.0
 }

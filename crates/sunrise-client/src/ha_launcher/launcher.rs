@@ -1,7 +1,6 @@
 //! A native Rust installer and version screen, sharing the game's Vulkan renderer.
 use crate::ha_launcher::catalog::{Catalog, Page};
 use crate::ha_launcher::game::{self, Renderer};
-use crate::ha_launcher::skin_head::AvatarHead as _;
 #[path = "chooser.rs"]
 mod chooser;
 #[path = "launcher_gesture.rs"]
@@ -40,7 +39,8 @@ pub(super) struct Launcher {
     gui_loader: Option<std::thread::JoinHandle<std::result::Result<game::UiResources, String>>>,
     pub(super) audio: Option<crate::ha_launcher::client::audio::Audio>,
     cursor: (f64, f64),
-    mouse_down: bool,
+    slider_tracks: Vec<pages::SliderTrack>,
+    settings_data: Option<Box<pages::SettingsData>>,
     feedback: Option<(pages::Action, Instant)>,
     install: Arc<Mutex<crate::ha_launcher::client::official_install::InstallProgress>>,
     install_paused: Arc<std::sync::atomic::AtomicBool>,
@@ -54,8 +54,10 @@ pub(super) struct Launcher {
     targets: Vec<([f32; 4], pages::Action)>,
     list_targets: Vec<([f32; 4], pages::Action)>,
     list_view: Option<[f32; 3]>,
+    list_x: [f32; 2],
     pending_focus: Option<pages::Action>,
-    drag: Option<gesture::Drag>,
+    drag: Option<pages::Press>,
+    fling: Option<gesture::Fling>,
     chooser: Option<chooser::Chooser>,
     exit_confirmation: bool,
     setup_destination_open: bool,
@@ -108,6 +110,7 @@ impl Launcher {
                 crate::ha_launcher::platform::hide();
             }
         } else {
+            self.settings_data = None;
             self.catalog.edit(output, &self.home);
         }
     }
@@ -152,9 +155,6 @@ impl Launcher {
         }
         crate::ha_launcher::configure_input_mode(catalog.config.input_host);
         crate::ha_launcher::client::ui_theme::set_ui_scale_percent(catalog.config.ui_scale_percent);
-        crate::ha_launcher::client::ui_theme::motion::set_launcher_animations_disabled(
-            catalog.config.disable_launcher_animations,
-        );
         crate::ha_launcher::client::ui_theme::motion::set_game_animations_disabled(
             catalog.config.disable_game_animations,
         );
@@ -196,7 +196,8 @@ impl Launcher {
             gui_loader: None,
             audio: None,
             cursor: (0.0, 0.0),
-            mouse_down: false,
+            slider_tracks: Vec::new(),
+            settings_data: None,
             feedback: None,
             install: Arc::default(),
             install_paused: Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -210,8 +211,10 @@ impl Launcher {
             targets: vec![],
             list_targets: vec![],
             list_view: None,
+            list_x: [0.0; 2],
             pending_focus: None,
             drag: None,
+            fling: None,
             chooser: None,
             exit_confirmation: false,
             setup_destination_open: false,
@@ -367,7 +370,36 @@ impl Launcher {
         }
     }
 
+    fn switch_page(&mut self, page: Page) {
+        self.cancel_drag();
+        self.settings_data = None;
+        if page == Page::Skins {
+            self.wardrobe.open(
+                &self.catalog.config.name,
+                &self.catalog.config.microsoft_client_id,
+            );
+        }
+        self.catalog.editing = None;
+        self.catalog.project_modal = None;
+        self.catalog.modal_worker = None;
+        if crate::ha_launcher::platform::active() {
+            crate::ha_launcher::platform::hide();
+        }
+        if page == Page::Settings && self.catalog.page == Page::Settings {
+            self.catalog.settings_category = SettingsCategory::Overview;
+        }
+        if self.catalog.page.is_catalog() && !self.catalog.busy() {
+            self.catalog.status.clear();
+        }
+        self.catalog.page = page;
+        self.catalog.scroll = 0.0;
+        self.error = None;
+        self.catalog.offset = 0;
+        self.catalog.browse(&self.home);
+    }
+
     fn request_back(&mut self) {
+        self.settings_data = None;
         if crate::ha_launcher::platform::active() && self.control_editor.is_some() {
             crate::ha_launcher::platform::hide();
             return;
@@ -379,10 +411,6 @@ impl Launcher {
                 let _ = tc.settings.save_to(&game_home.join("sunrise-touch.json"));
                 self.control_editor = None;
             }
-            return;
-        }
-        if !self.anim.intro_done {
-            self.anim.intro_done = true;
             return;
         }
         if self.error_modal.take().is_some() {
@@ -397,17 +425,26 @@ impl Launcher {
         } else if self.catalog.fm_modal.take().is_some() {
             self.catalog.editing = None;
         } else if self.catalog.project_modal.take().is_some() {
-            self.catalog.scroll = 0.0;
+            self.catalog.modal_worker = None;
         } else if self.login.visible {
+            self.catalog.editing = None;
             self.login.hide();
         } else if self.chooser.take().is_some() {
             // Back dismisses the current dialog, including the exit question.
+        } else if self.catalog.editing.take().is_some() {
+            // The first Back leaves the field, keeping its page visible.
         } else if self.catalog.page == Page::Installed
             && self.catalog.installed_sub_tab
                 == crate::ha_launcher::catalog::InstalledSubTab::FileManager
-            && self.catalog.fm_back(&self.home)
         {
-            // Back in File Manager pops the directory history stack.
+            if !self.catalog.fm_selected.is_empty() {
+                self.catalog.fm_selected.clear();
+            } else if !self.catalog.fm_back(&self.home) {
+                self.catalog.installed_sub_tab =
+                    crate::ha_launcher::catalog::InstalledSubTab::Library;
+                self.catalog.scroll = 0.0;
+                self.anim.trigger_page_transition();
+            }
         } else if self.catalog.page == Page::Settings
             && self.catalog.settings_category
                 != crate::ha_launcher::catalog::SettingsCategory::Overview
@@ -421,14 +458,17 @@ impl Launcher {
             };
             self.catalog.scroll = 0.0;
             self.anim.trigger_page_transition();
-        } else if self.catalog.editing.take().is_none() {
+        } else if self.catalog.page != Page::Play {
+            self.switch_page(Page::Play);
+        } else {
             self.exit_confirmation = true;
         }
         self.focus = None;
         self.pending_focus = self.exit_confirmation.then_some(pages::Action::Dismiss);
         self.targets.clear();
         self.list_targets.clear();
-        self.drag = None;
+        self.cancel_drag();
+        self.fling = None;
         if let Err(error) = self.catalog.config.save(&self.home) {
             self.fail(error);
         }
@@ -453,12 +493,6 @@ impl Launcher {
         // The online build's owner gate, as Sunrise's launcher gates Play: without a Microsoft
         // account that owns the game, Play opens the sign-in instead of the game.
         if !crate::accounts::has_owner() {
-            self.error = Some(
-                crate::ha_launcher::i18n::tr(
-                    "Sign in with a Microsoft account that owns Minecraft: Java Edition to play.",
-                )
-                .into(),
-            );
             self.login.refresh_status();
             self.login.providers = true;
             self.login.choosing = false;
@@ -551,7 +585,9 @@ impl ApplicationHandler for Launcher {
     }
     fn suspended(&mut self, _events: &ActiveEventLoop) {
         crate::ha_launcher::diagnostics::heartbeat("suspended", || serde_json::json!({}));
-        self.drag = None;
+        self.cancel_drag();
+        self.settings_data = None;
+        self.fling = None;
         if let Some(renderer) = &mut self.renderer {
             renderer.suspend_surface();
         }
@@ -564,6 +600,7 @@ impl ApplicationHandler for Launcher {
             let _ = crate::ha_launcher::native_ime::viewport_bottom();
         }
         if matches!(event, WindowEvent::Focused(true)) {
+            self.settings_data = None;
             self.configure_screen();
         }
         let result = match event {
@@ -572,16 +609,15 @@ impl ApplicationHandler for Launcher {
                 Ok(())
             }
             WindowEvent::Resized(size) => {
+                self.fling = None;
+                self.cancel_drag();
                 if let Some(r) = &mut self.renderer {
                     r.resize(size.width, size.height);
                 }
                 Ok(())
             }
             WindowEvent::CursorMoved { position, .. } => {
-                self.focus = None;
-                self.pending_focus = None;
-                self.cursor = (position.x, position.y);
-                Ok(())
+                self.pointer_event(events, None, TouchPhase::Moved, (position.x, position.y))
             }
             WindowEvent::Touch(touch) => self.touch_event(events, touch),
             WindowEvent::Focused(false) => {
@@ -590,8 +626,8 @@ impl ApplicationHandler for Launcher {
                 });
                 crate::ha_launcher::client::android_runtime::clear_gamepads();
                 self.controller_repeat = None;
-                self.mouse_down = false;
-                self.drag = None;
+                self.cancel_drag();
+                self.fling = None;
                 Ok(())
             }
             WindowEvent::MouseInput {
@@ -599,14 +635,12 @@ impl ApplicationHandler for Launcher {
                 button: MouseButton::Left,
                 ..
             } => {
-                if state == ElementState::Pressed {
-                    self.mouse_down = true;
-                    Ok(())
-                } else if std::mem::take(&mut self.mouse_down) {
-                    self.activate(events)
+                let phase = if state == ElementState::Pressed {
+                    TouchPhase::Started
                 } else {
-                    Ok(())
-                }
+                    TouchPhase::Ended
+                };
+                self.pointer_event(events, None, phase, self.cursor)
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 if self.exit_confirmation {
@@ -616,13 +650,9 @@ impl ApplicationHandler for Launcher {
                     winit::event::MouseScrollDelta::LineDelta(_, y) => y * 42.0,
                     winit::event::MouseScrollDelta::PixelDelta(p) => p.y as f32 / self.ui_density(),
                 };
-                if self.error_modal.is_some() {
-                    self.error_scroll = (self.error_scroll - y).max(0.0);
-                } else if let Some(chooser) = &mut self.chooser {
-                    chooser.scroll = (chooser.scroll - y).max(0.0);
-                } else {
-                    self.catalog.scroll = (self.catalog.scroll - y).max(0.0);
-                }
+                self.cancel_drag();
+                self.fling = None;
+                self.scroll_list(-y);
                 Ok(())
             }
             WindowEvent::RedrawRequested => self.draw_pages(),
@@ -643,7 +673,7 @@ impl ApplicationHandler for Launcher {
                         winit::keyboard::Key::Named(winit::keyboard::NamedKey::Enter)
                     )
                 {
-                    self.activate(events)
+                    self.activate_focused(events)
                 } else {
                     self.type_key(event);
                     Ok(())
@@ -661,8 +691,8 @@ impl ApplicationHandler for Launcher {
     }
     fn device_event(&mut self, events: &ActiveEventLoop, id: DeviceId, event: DeviceEvent) {
         if matches!(event, DeviceEvent::Removed) {
-            self.mouse_down = false;
-            self.drag = None;
+            self.cancel_drag();
+            self.fling = None;
         }
         let _ = (events, id);
     }
@@ -781,6 +811,7 @@ impl ApplicationHandler for Launcher {
             || self.launching
             || self.catalog.busy()
             || self.drag.is_some()
+            || self.fling.is_some()
             || self.login.pending()
             || self.control_editor.is_some()
             || self
@@ -792,7 +823,7 @@ impl ApplicationHandler for Launcher {
             || (self.catalog.page == Page::Skins && self.wardrobe.is_animating())
             || self
                 .feedback
-                .is_some_and(|(_, t)| t.elapsed() < Duration::from_millis(180))
+                .is_some_and(|(_, t)| t.elapsed() < Duration::from_millis(350))
         {
             16
         } else {
@@ -848,18 +879,9 @@ impl Launcher {
                     self.controller_repeat = Some((b, now, false));
                 }
             } else if b == Button::South {
-                self.activate(events)?;
+                self.activate_focused(events)?;
             } else if b == Button::East {
-                crate::ha_launcher::platform::hide();
-                self.catalog.editing = None;
-                if self.chooser.take().is_none() {
-                    if self.login.visible {
-                        self.login.visible = false;
-                    } else {
-                        self.catalog.page = Page::Play;
-                    }
-                }
-                self.focus = None;
+                self.request_back();
             }
         }
         Ok(())

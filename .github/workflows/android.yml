@@ -1,5 +1,5 @@
 name: android
-# All four Starling APKs, on GitHub's runners: branch pushes and pull requests build each ABI and keep it
+# GitHub's runners build arm64 by default and all ABIs for v* tags or an all_abis dispatch. Each APK is kept
 # as an artifact, signed with the debug key in STARLING_DEBUG_KEYSTORE_BASE64 so one installs over another (a
 # throwaway key where that secret is missing, as in a fork's pull request). A tag v* signs it with the release key held
 # in the secrets of the `release` environment (STARLING_KEYSTORE_BASE64, STARLING_KEY_ALIAS, STARLING_STORE_PASSWORD,
@@ -70,10 +70,16 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.set.outputs.matrix }}
+      game_build_id: ${{ steps.set.outputs.game_build_id }}
     steps:
       - id: set
+        env:
+          ALL_ABIS: ${{ inputs.all_abis }}
+          GAME_BUILD_ID: ${{ inputs.game_build_id || '8eb271b31629aa7941618596b70ca93fc576fcb5' }}
         run: |
-          if [[ "${{ github.ref }}" == refs/tags/v* ]] || [[ "${{ inputs.all_abis }}" == "true" ]]; then
+          [[ "$GAME_BUILD_ID" =~ ^[0-9a-f]{40}$ ]] || { echo "Not a full commit: $GAME_BUILD_ID"; exit 1; }
+          echo "game_build_id=$GAME_BUILD_ID" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/v* || "$ALL_ABIS" == "true" ]]; then
             echo 'matrix={"include":[{"abi":"arm64-v8a","target":"aarch64-linux-android"},{"abi":"armeabi-v7a","target":"armv7-linux-androideabi"},{"abi":"x86","target":"i686-linux-android"},{"abi":"x86_64","target":"x86_64-linux-android"}]}' >> "$GITHUB_OUTPUT"
           else
             echo 'matrix={"include":[{"abi":"arm64-v8a","target":"aarch64-linux-android"}]}' >> "$GITHUB_OUTPUT"
@@ -89,11 +95,49 @@ jobs:
     runs-on: ubuntu-latest
     # A release's fast profile builds slower (fewer codegen units, fewer at once: below).
     timeout-minutes: 150
+    env:
+      CARGO_NDK_VERSION: '3.5.4'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Install Rust for Android
+        run: |
+          # The Rust Sunrise pins (tools/ci/rust-version), as its CI and the launcher's native mods build with.
+          # rust-src: build_apk.py builds the std with the game (its TLS_FLAGS).
+          bash tools/ci/rustup_install.sh --profile minimal --component rust-src --target ${{ matrix.target }}
+      # These Android-only modules have no platform dependencies. Exercise their tests on the
+      # runner before staging rewrites the sources, once per workflow even for multi-ABI builds.
+      - name: Check launcher behavior and translations
+        if: matrix.abi == 'arm64-v8a'
+        working-directory: crates/sunrise-client/src
+        run: |
+          python3 - <<'PY'
+          import json, re
+          from pathlib import Path
+
+          def translations(pairs):
+              table = {}
+              for key, value in pairs:
+                  if key in table:
+                      raise ValueError(f"Duplicate translation: {key}")
+                  if not isinstance(value, str) or sorted(re.findall(r"{\w+}", key)) != sorted(re.findall(r"{\w+}", value)):
+                      raise ValueError(f"Invalid translation or mismatched placeholders: {key}")
+                  table[key] = value
+              return table
+
+          json.loads(Path("ha_launcher/lang/ru.json").read_text(encoding="utf-8"), object_pairs_hook=translations)
+          PY
+          cat > "$RUNNER_TEMP/launcher_checks.rs" <<RS
+          #[path = "$PWD/android_control_text.rs"] mod text;
+          #[path = "$PWD/ha_launcher/launcher_gesture.rs"] mod gesture;
+          #[path = "$PWD/ha_launcher/launcher_layout.rs"] mod layout;
+          #[path = "$PWD/ha_launcher/launcher_motion.rs"] mod motion;
+          #[path = "$PWD/ha_launcher/search_queue.rs"] mod search_queue;
+          RS
+          rustc --edition=2024 --test "$RUNNER_TEMP/launcher_checks.rs" -o "$RUNNER_TEMP/launcher_checks"
+          "$RUNNER_TEMP/launcher_checks"
       # JDK 25 compiles/link-checks original exporters; the build-tools supply d8/apksigner.
       - uses: actions/setup-java@v4
         with:
@@ -103,16 +147,18 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
             "build-tools;35.0.0" "platforms;android-36" "ndk;28.2.13676358" > /dev/null
-      - name: Install Rust for Android and cargo-ndk
-        run: |
-          # The Rust Sunrise pins (tools/ci/rust-version), as its CI and the launcher's native mods build with.
-          # rust-src: build_apk.py builds the std with the game (its TLS_FLAGS).
-          bash tools/ci/rustup_install.sh --profile minimal --component rust-src --target ${{ matrix.target }}
-          cargo install cargo-ndk --version 3.5.4 --locked
+      # rust-cache excludes binaries already installed when it starts.
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: android-${{ matrix.abi }}-${{ env.FAST_PROFILE == 'true' && 'fast' || 'quick' }}
           save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/android' || github.ref == 'refs/heads/starling' }}
+      - name: Ensure the pinned cargo-ndk is installed
+        run: |
+          version=$(cargo ndk --version 2>/dev/null || true)
+          version=${version##* }
+          if [[ "${version#v}" != "$CARGO_NDK_VERSION" ]]; then
+            cargo install cargo-ndk --version "=$CARGO_NDK_VERSION" --locked --force
+          fi
       - name: Unpack the signing keystore
         env:
           KEYSTORE: ${{ secrets.STARLING_KEYSTORE_BASE64 }}
@@ -161,15 +207,13 @@ jobs:
         # library built beside one loads only in a game built the same way.
         if: (github.event_name != 'workflow_dispatch' || inputs.staged) && matrix.abi == 'arm64-v8a'
         run: |
+          set -o pipefail
           staged=$(python3 tools/prebuilt_game.py stage "$RUNNER_TEMP/staging" --widen | tail -1)
+          test -f "$staged/Cargo.toml"
+          for table in functions internals loops; do test -s "$staged/$table.json"; done
           rsync -a --delete --exclude .git --exclude target "$staged/" ./
-          ls functions.json internals.json loops.json
       - name: The game build native mods are made for
-        env:
-          GAME_BUILD_ID: ${{ inputs.game_build_id || '8eb271b31629aa7941618596b70ca93fc576fcb5' }}
-        run: |
-          [[ "$GAME_BUILD_ID" =~ ^[0-9a-f]{40}$ ]] || { echo "Not a full commit: $GAME_BUILD_ID"; exit 1; }
-          echo "SUNRISE_GAME_BUILD_ID=$GAME_BUILD_ID" >> "$GITHUB_ENV"
+        run: echo "SUNRISE_GAME_BUILD_ID=${{ needs.plan.outputs.game_build_id }}" >> "$GITHUB_ENV"
       - name: The game and the mod API as dylibs
         if: matrix.abi == 'arm64-v8a' && !inputs.native_mods
         run: python3 tools/android_native_sdk.py prepare
@@ -205,6 +249,7 @@ jobs:
         with:
           name: starling-apk-${{ matrix.abi }}
           path: target/android/starling-*.apk
+          compression-level: 0 # APKs are already ZIP archives.
           if-no-files-found: error
           # A test build with the release key installs over a release: anyone may download a public
           # repository's artifacts, so it goes after a day.

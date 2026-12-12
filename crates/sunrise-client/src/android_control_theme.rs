@@ -110,6 +110,7 @@ pub enum Icon {
     Packs,
     Shaders,
     Installed,
+    Shirt,
     Settings,
     Pause,
     Close,
@@ -180,7 +181,7 @@ struct Cached {
 struct Cache {
     fonts: Fonts,
     entries: HashMap<Key, Cached>,
-    images: HashMap<String, Rect>,
+    images: HashMap<(u32, u32), HashMap<String, Rect>>,
     generation: u64,
     pending: Vec<crate::font::Patch>,
     glyph_scratch: Vec<(f32, f32, Rect)>,
@@ -204,7 +205,7 @@ fn with_cache<R>(atlas: &HudAtlas, f: impl FnOnce(&mut Cache) -> R) -> R {
         let cache = c.get_or_insert_with(|| Cache {
             fonts: Fonts::load(),
             entries: HashMap::with_capacity(512),
-            images: HashMap::with_capacity(64),
+            images: HashMap::new(),
             generation: crate::ui_theme::ui_generation(atlas),
             pending: Vec::with_capacity(64),
             glyph_scratch: Vec::with_capacity(128),
@@ -329,6 +330,15 @@ fn icon_hit(icon: Icon, u: f32, v: f32) -> bool {
             let in_body = (0.14..=0.86).contains(&u) && (0.30..=0.80).contains(&v);
             let in_inner = (0.22..=0.78).contains(&u) && (0.40..=0.72).contains(&v);
             (in_tab || in_body) && !in_inner
+        }
+        Icon::Shirt => {
+            let x = u.min(1.0 - u);
+            seg_dist(x, v, 0.37, 0.16, 0.11, 0.29) <= 0.045
+                || seg_dist(x, v, 0.11, 0.29, 0.17, 0.48) <= 0.045
+                || seg_dist(x, v, 0.17, 0.48, 0.28, 0.44) <= 0.045
+                || seg_dist(x, v, 0.28, 0.44, 0.28, 0.84) <= 0.045
+                || seg_dist(x, v, 0.28, 0.84, 0.50, 0.84) <= 0.045
+                || (v >= 0.16 && ((x - 0.5).hypot(v - 0.16) - 0.13).abs() <= 0.045)
         }
         Icon::Settings => {
             // Horizontal tuning sliders with circular knobs matching the screenshot's Settings icon.
@@ -715,16 +725,24 @@ impl Cache {
         }
         rect
     }
-    fn image(&mut self, atlas: &HudAtlas, key: &str, w: u32, h: u32, rgba: &[u8]) -> Option<Rect> {
-        if let Some(&rect) = self.images.get(key) {
+    fn image(
+        &mut self,
+        atlas: &HudAtlas,
+        key: &str,
+        w: u32,
+        h: u32,
+        r: f32,
+        pixels: impl FnOnce() -> Vec<u8>,
+    ) -> Option<Rect> {
+        // Keep the home crop when drawing a second, smaller crop in theme settings.
+        if let Some(&rect) = self.images.get(&(w, h)).and_then(|images| images.get(key)) {
             return Some(rect);
         }
-        if w == 0 || h == 0 || rgba.len() != (w * h * 4) as usize {
+        let mut masked = pixels();
+        if w == 0 || h == 0 || masked.len() != (w * h * 4) as usize {
             return None;
         }
-        // Apply a soft rounded-corner mask to project icons so they sit cleanly in cards.
-        let mut masked = rgba.to_vec();
-        let r = (w.min(h) as f32 * 0.22).max(2.0);
+        // Corner coverage is applied once at upload, in source pixels.
         let (wf, hf) = (w as f32, h as f32);
         for y in 0..h {
             for x in 0..w {
@@ -753,7 +771,10 @@ impl Cache {
             }
         }
         let rect = self.upload_rgba(atlas, w, h, masked)?;
-        self.images.insert(key.to_owned(), rect);
+        self.images
+            .entry((w, h))
+            .or_default()
+            .insert(key.to_owned(), rect);
         Some(rect)
     }
 }
@@ -1154,8 +1175,22 @@ impl<'a> Ui<'a> {
         dw: f32,
         dh: f32,
     ) -> bool {
+        let radius = (w.min(h) as f32 * 0.22).max(2.0);
+        self.cached_image(key, [w, h], radius, [x, y, dw, dh], || rgba.to_vec())
+    }
+
+    /// Cache an image by key and source size. The callback runs on cache misses
+    /// only. A given key and size must always produce the same RGBA and radius.
+    pub(crate) fn cached_image(
+        &mut self,
+        key: &str,
+        [w, h]: [u32; 2],
+        radius: f32,
+        [x, y, dw, dh]: [f32; 4],
+        pixels: impl FnOnce() -> Vec<u8>,
+    ) -> bool {
         let atlas = self.atlas;
-        let Some(rect) = with_cache(atlas, |c| c.image(atlas, key, w, h, rgba)) else {
+        let Some(rect) = with_cache(atlas, |c| c.image(atlas, key, w, h, radius, pixels)) else {
             return false;
         };
         let (x0, y0, x1, y1) = (
@@ -2726,6 +2761,34 @@ mod tests {
             assert_eq!((a.x, a.y, a.width, a.height), (b.x, b.y, b.width, b.height));
             assert_eq!(a.rgba, b.rgba);
         }
+        reset_atlas();
+    }
+
+    #[test]
+    fn cached_image_reuses_pixels_until_the_crop_or_atlas_changes() {
+        let atlas = HudAtlas::boot();
+        reset_atlas();
+        let requests = std::cell::Cell::new(0);
+        let upload = |width: u32| {
+            with_cache(&atlas, |cache| {
+                let rect = cache
+                    .image(&atlas, "cover", width, 16, 2.0, || {
+                        requests.set(requests.get() + 1);
+                        vec![255; width as usize * 16 * 4]
+                    })
+                    .unwrap();
+                (rect.w, rect.h)
+            })
+        };
+        assert_eq!(upload(48), (48, 16));
+        assert_eq!(upload(48), (48, 16));
+        assert_eq!(requests.get(), 1);
+        assert_eq!(upload(24), (24, 16));
+        assert_eq!(upload(48), (48, 16));
+        assert_eq!(requests.get(), 2);
+        reset_atlas();
+        assert_eq!(upload(24), (24, 16));
+        assert_eq!(requests.get(), 3);
         reset_atlas();
     }
 

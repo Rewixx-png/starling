@@ -1,11 +1,14 @@
 //! Explicit, scrollable selections. Values never cycle on repeated button taps.
 use super::{
     Launcher,
-    pages::{Action, button_rounded},
+    pages::{Action, button_rounded, wrap_text_lines},
 };
 use crate::ha_launcher::catalog::RendererMode;
 use crate::ha_launcher::client::android_display::DisplayOption;
-use crate::ha_launcher::client::ui_theme::{Face, Ui, color::with_alpha};
+use crate::ha_launcher::client::ui_theme::{
+    Face, Icon, Ui,
+    color::{self, with_alpha},
+};
 use crate::ha_launcher::i18n::{LauncherLanguage, tr, trf};
 
 pub(super) enum Kind {
@@ -27,6 +30,7 @@ pub(super) struct Chooser {
     /// Starling: a Delete at the right of a choice (a profile's), by its index.
     deletes: Vec<Option<Action>>,
     pub scroll: f32,
+    reveal_index: Option<usize>,
 }
 impl Launcher {
     pub(super) fn open_chooser(&mut self, kind: Kind) {
@@ -299,6 +303,12 @@ impl Launcher {
                 )
             }
         };
+        let reveal_index = choices.iter().position(|(_, _, _, selected)| *selected);
+        if self.pending_focus.is_some()
+            && let Some(i) = reveal_index
+        {
+            self.pending_focus = Some(choices[i].2);
+        }
         self.chooser = Some(Chooser {
             title,
             help,
@@ -306,6 +316,7 @@ impl Launcher {
             deletes,
             device,
             scroll: 0.0,
+            reveal_index,
         });
     }
 }
@@ -326,6 +337,7 @@ impl Chooser {
             ],
             deletes: Vec::new(),
             scroll: 0.0,
+            reveal_index: None,
         }
     }
     /// Starling: deleting profile `id` (its folder: worlds, mods, packs, settings) asks first;
@@ -352,155 +364,219 @@ impl Chooser {
             ],
             deletes: Vec::new(),
             scroll: 0.0,
+            reveal_index: None,
         }
     }
-    pub(super) fn navigation(&self, width: f32) -> Vec<([f32; 4], Action)> {
-        self.choices
-            .iter()
-            .enumerate()
-            .map(|(i, (_, _, action, _))| {
-                (
-                    [
-                        32.0,
-                        137.0 + i as f32 * 84.0 - self.scroll,
-                        width - 64.0,
-                        76.0,
-                    ],
-                    *action,
-                )
-            })
-            .collect()
-    }
-    pub(super) fn viewport(&self, height: f32) -> [f32; 3] {
-        [
-            137.0,
-            height - 100.0,
-            (self.choices.len() as f32 * 84.0 - (height - 237.0)).max(0.0),
-        ]
-    }
-    pub fn draw(&mut self, ui: &mut Ui, targets: &mut Vec<([f32; 4], Action)>, modal_anim: f32) {
-        let (w, h) = (ui.w, ui.h);
-        let theme = crate::ha_launcher::client::ui_theme::active_theme();
-        let slide = (1.0 - modal_anim.clamp(0.0, 1.0)) * 16.0;
+    /// Draw and register rows together so controller navigation follows the sheet
+    /// during its entrance, including the off-screen rows reached by scrolling.
+    pub(super) fn draw(
+        &mut self,
+        ui: &mut Ui,
+        targets: &mut Vec<([f32; 4], Action)>,
+        list: &mut Vec<([f32; 4], Action)>,
+        motion: f32,
+    ) -> Option<[f32; 3]> {
         targets.clear();
-        ui.draw_theme_background(0.0, 0.0, w, h, &theme);
+        list.clear();
+        let theme = crate::ha_launcher::client::ui_theme::active_theme();
+        let slide = (1.0 - motion) * 14.0;
+        ui.fill(
+            0.0,
+            0.0,
+            ui.w,
+            ui.h,
+            with_alpha(color::hex(0x080813, 190), motion.max(0.25)),
+        );
+        let confirmation = self.choices.first().is_some_and(|(_, _, action, _)| {
+            matches!(
+                action,
+                Action::ConfirmDeleteLocal | Action::ConfirmDeleteProfile(_)
+            )
+        });
+        let width = (ui.w - 32.0).min(if confirmation { 464.0 } else { 632.0 });
+        let x = (ui.w - width) * 0.5;
+        let left = x + 16.0;
+        let inner = width - 32.0;
+        let help = wrap_text_lines(ui, Face::Regular, 13.0, self.help, inner);
+        let header =
+            66.0 + help.len() as f32 * 19.0 + if self.device.is_some() { 24.0 } else { 0.0 };
+        let row_step = 66.0;
+        let rows_h = self.choices.len() as f32 * row_step;
+        let height = (header + if confirmation { 60.0 } else { rows_h + 10.0 }).min(ui.h - 32.0);
+        let y = (ui.h - height) * 0.5 + slide;
+        ui.rounded(x, y, width, height, 20.0, theme.bg_solid);
+        ui.border(x, y, width, height, 20.0, theme.border);
         ui.text_clipped(
             Face::SemiBold,
-            24.0,
-            32.0,
-            32.0 + slide,
-            (w - 64.0).max(80.0),
+            19.0,
+            left,
+            y + 15.0,
+            inner - if confirmation { 0.0 } else { 48.0 },
             theme.text_primary,
             self.title,
         );
-        ui.text_clipped(
-            Face::Regular,
-            14.0,
-            32.0,
-            74.0 + slide,
-            (w - 64.0).max(80.0),
-            theme.text_muted,
-            self.help,
-        );
-        if let Some(device) = &self.device {
-            ui.hint_line(32.0, 100.0 + slide, w - 64.0, device, theme.accent);
+        for (i, line) in help.iter().enumerate() {
+            ui.text_clipped(
+                Face::Regular,
+                13.0,
+                left,
+                y + 48.0 + 19.0 * i as f32,
+                inner,
+                theme.text_muted,
+                line,
+            );
         }
-        let top = 132.0 + slide;
-        let bottom = h - 94.0;
-        self.scroll = self.scroll.clamp(
-            0.0,
-            (self.choices.len() as f32 * 84.0 - (bottom - top)).max(0.0),
-        );
-        ui.set_clip(Some([0.0, top, w, (bottom - top).max(1.0)]));
-        for (i, (label, detail, action, selected)) in self.choices.iter().enumerate() {
-            let y = top + i as f32 * 84.0 - self.scroll;
-            if y + 76.0 < top || y > bottom {
-                continue;
-            }
+        let top = y + header;
+        if let Some(device) = &self.device {
+            ui.text_clipped(
+                Face::Medium,
+                13.0,
+                left,
+                top - 34.0,
+                inner,
+                theme.text_primary,
+                device,
+            );
+        }
+
+        // A confirmation is a pair of actions, never a preselected option.
+        if confirmation {
+            let bw = (inner - 12.0) * 0.5;
+            let by = y + height - 58.0;
+            let (label, _, confirm, _) = &self.choices[0];
+            let (cancel_label, _, cancel, _) = &self.choices[1];
+            button_rounded(
+                ui,
+                targets,
+                [left, by, bw, 42.0],
+                cancel_label,
+                *cancel,
+                false,
+                12.0,
+            );
+            let danger = [left + bw + 12.0, by, bw, 42.0];
             ui.rounded(
-                32.0,
-                y,
-                w - 64.0,
-                74.0,
-                10.0,
+                danger[0],
+                by,
+                bw,
+                42.0,
+                12.0,
+                with_alpha(theme.danger, 0.14),
+            );
+            ui.centered_fit(Face::SemiBold, 14.0, danger, theme.danger, label);
+            targets.push((danger, *confirm));
+            return None;
+        }
+        let close = [x + width - 52.0, y + 9.0, 42.0, 40.0];
+        ui.rounded(close[0], close[1], 42.0, 40.0, 12.0, theme.surface_bright);
+        ui.icon(
+            Icon::Close,
+            close[0] + 11.0,
+            close[1] + 10.0,
+            20.0,
+            theme.text_primary,
+        );
+        targets.push((close, Action::Dismiss));
+
+        let bottom = y + height - 10.0;
+        let maximum = (rows_h - (bottom - top)).max(0.0);
+        if let Some(i) = self.reveal_index.take() {
+            self.scroll = (i as f32 + 0.5) * row_step - (bottom - top) * 0.5;
+        }
+        self.scroll = self.scroll.clamp(0.0, maximum);
+        ui.set_clip(Some([left, top, inner, (bottom - top).max(1.0)]));
+        for (i, (label, detail, action, selected)) in self.choices.iter().enumerate() {
+            let ry = top + i as f32 * row_step - self.scroll;
+            let delete = self.deletes.get(i).copied().flatten();
+            let reserve = if delete.is_some() { 56.0 } else { 0.0 };
+            let row = [left, ry, inner - reserve, 60.0];
+            list.push((row, *action));
+            let remove = [left + inner - 50.0, ry + 9.0, 42.0, 42.0];
+            if let Some(delete) = delete {
+                list.push((remove, delete));
+            }
+            let Some(hit) = ui.clip_rect(row) else {
+                continue;
+            };
+            targets.push((hit, *action));
+            ui.rounded(
+                left,
+                ry,
+                inner,
+                60.0,
+                12.0,
                 if *selected {
                     theme.surface_selected
                 } else {
                     theme.surface
                 },
             );
-            ui.stroke_rounded(
-                32.0,
-                y,
-                w - 64.0,
-                74.0,
-                10.0,
-                if *selected { 1.6 } else { 1.0 },
-                if *selected {
-                    theme.accent
-                } else {
-                    theme.border
-                },
-            );
-            ui.stroke_rounded(
-                48.0,
-                y + 26.0,
-                22.0,
-                22.0,
-                11.0,
-                1.8,
-                if *selected {
-                    theme.accent
-                } else {
-                    theme.text_muted
-                },
-            );
             if *selected {
-                ui.rounded(53.0, y + 31.0, 12.0, 12.0, 6.0, theme.accent);
+                ui.icon(Icon::Check, left + 10.0, ry + 20.0, 20.0, theme.accent);
+            } else {
+                ui.stroke_rounded(
+                    left + 13.0,
+                    ry + 23.0,
+                    14.0,
+                    14.0,
+                    7.0,
+                    1.5,
+                    theme.text_muted,
+                );
             }
-            let has_delete = self.deletes.get(i).copied().flatten().is_some();
-            let row_text_w = (w - 132.0 - if has_delete { 108.0 } else { 0.0 }).max(80.0);
+            let room = row[2] - 48.0;
             ui.text_clipped(
                 Face::SemiBold,
-                17.0,
-                84.0,
-                y + 11.0,
-                row_text_w,
+                15.0,
+                left + 38.0,
+                ry + if detail.is_empty() { 19.0 } else { 8.0 },
+                room,
                 theme.text_primary,
                 label,
             );
             ui.text_clipped(
                 Face::Regular,
-                13.0,
-                84.0,
-                y + 40.0,
-                row_text_w,
+                12.5,
+                left + 38.0,
+                ry + 31.0,
+                room,
                 theme.text_muted,
                 detail,
             );
-            if let Some(c) = ui.clip_rect([32.0, y, w - 64.0, 74.0]) {
-                targets.push((c, *action));
-            }
-            // After the card's own target: the last one under a finger wins.
-            if let Some(delete) = self.deletes.get(i).copied().flatten() {
-                let r = [w - 48.0 - 96.0, y + 17.0, 96.0, 40.0];
-                ui.rounded(r[0], r[1], r[2], r[3], 10.0, with_alpha(theme.danger, 0.16));
-                ui.border(r[0], r[1], r[2], r[3], 10.0, theme.danger);
-                ui.centered_fit(Face::Medium, 14.0, r, theme.danger, tr("Delete"));
-                if let Some(c) = ui.clip_rect(r) {
-                    targets.push((c, delete));
-                }
+            if let Some(delete) = delete
+                && let Some(hit) = ui.clip_rect(remove)
+            {
+                ui.rounded(
+                    remove[0],
+                    remove[1],
+                    42.0,
+                    42.0,
+                    11.0,
+                    with_alpha(theme.danger, 0.12),
+                );
+                ui.icon(
+                    Icon::Trash,
+                    remove[0] + 11.0,
+                    remove[1] + 11.0,
+                    20.0,
+                    theme.danger,
+                );
+                targets.push((hit, delete));
             }
         }
         ui.set_clip(None);
-        button_rounded(
-            ui,
-            targets,
-            [32.0, h - 74.0, 160.0, 44.0],
-            tr("Cancel"),
-            Action::Dismiss,
-            false,
-            10.0,
-        );
+        if maximum > 0.0 && bottom > top {
+            let visible = bottom - top;
+            let thumb = (visible * visible / rows_h).max(16.0).min(visible);
+            ui.rounded(
+                x + width - 9.0,
+                top + (visible - thumb) * self.scroll / maximum,
+                3.0,
+                thumb,
+                1.5,
+                theme.text_muted,
+            );
+        }
+        Some([top, bottom, maximum])
     }
 }

@@ -1,6 +1,7 @@
 //! Mobile launcher state. Browser operations reuse the desktop backend unchanged.
 use crate::ha_launcher::browser::{self, Kind, Project, Query, Source, installed::Installed};
 use crate::ha_launcher::i18n::{self, LauncherLanguage, tr, trf};
+use crate::ha_launcher::search_queue::{PAGE_SIZE, SearchPage};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
@@ -231,6 +232,13 @@ impl Config {
         });
     }
 
+    /// Keep a user's explicit preference separate from temporary power-saving modes.
+    pub fn apply_launcher_motion(&self) {
+        use crate::ha_launcher::client::ui_theme::motion;
+        motion::set_reduced_motion(self.super_perf_mode || self.battery_perf_mode);
+        motion::set_launcher_animations_disabled(self.disable_launcher_animations);
+    }
+
     pub fn load(home: &Path) -> Self {
         let value: serde_json::Value = std::fs::read(home.join("android-launcher.json"))
             .ok()
@@ -255,11 +263,7 @@ impl Config {
         config.theme.sanitize();
         i18n::set(config.language);
         crate::ha_launcher::client::ui_theme::set_active_theme(config.theme.resolve());
-        crate::ha_launcher::client::ui_theme::motion::set_reduced_motion(
-            config.disable_launcher_animations
-                || config.super_perf_mode
-                || config.battery_perf_mode,
-        );
+        config.apply_launcher_motion();
         crate::ha_launcher::client::ui_theme::motion::set_game_animations_disabled(
             config.disable_game_animations,
         );
@@ -470,7 +474,7 @@ impl SettingsCategory {
             Self::Launcher => tr("Launcher Settings"),
             Self::Theme => tr("Theme Customization"),
             Self::Controls => tr("Controls & HUD Layout"),
-            Self::Experimental => tr("Experimental Stuff"),
+            Self::Experimental => tr("Experiments"),
             Self::Diagnostics => tr("Diagnostics & Logs"),
             Self::Account => tr("Account"),
         }
@@ -479,7 +483,6 @@ impl SettingsCategory {
 
 #[derive(Clone, Copy)]
 pub struct TransferTracker {
-    pub started_at: std::time::Instant,
     pub last_sample_at: std::time::Instant,
     pub last_mib: f64,
     pub speed_mib_s: f64,
@@ -489,7 +492,6 @@ impl Default for TransferTracker {
     fn default() -> Self {
         let now = std::time::Instant::now();
         Self {
-            started_at: now,
             last_sample_at: now,
             last_mib: 0.0,
             speed_mib_s: 0.0,
@@ -498,9 +500,6 @@ impl Default for TransferTracker {
     }
 }
 impl TransferTracker {
-    pub fn reset(&mut self) {
-        *self = Self::default();
-    }
     pub fn observe(&mut self, done_mib: f64, paused: bool) {
         let now = std::time::Instant::now();
         self.paused = paused;
@@ -520,15 +519,11 @@ impl TransferTracker {
                 } else {
                     self.speed_mib_s * 0.68 + inst * 0.32
                 };
-            } else if dt > 1.2 {
-                let avg_dt = now.duration_since(self.started_at).as_secs_f64().max(0.5);
-                self.speed_mib_s = (done_mib / avg_dt).max(0.4);
+            } else {
+                self.speed_mib_s *= 0.68;
             }
             self.last_sample_at = now;
             self.last_mib = done_mib;
-        } else if self.speed_mib_s <= 0.01 && done_mib > 0.0 {
-            let avg_dt = now.duration_since(self.started_at).as_secs_f64().max(0.25);
-            self.speed_mib_s = (done_mib / avg_dt).clamp(0.5, 95.0);
         }
     }
     pub fn speed_label(&self) -> String {
@@ -713,7 +708,6 @@ pub struct Catalog {
     downloaded: Vec<(browser::SourceId, String)>,
     pub downloading: Option<(browser::SourceId, String)>,
     pub downloading_title: String,
-    pub downloading_size_mib: f32,
     progress: Arc<Mutex<f32>>,
     progress_stage: Arc<Mutex<String>>,
     paused: Arc<AtomicBool>,
@@ -722,12 +716,12 @@ pub struct Catalog {
     pub page: Page,
     pub query: String,
     pub results: Vec<Project>,
+    pub has_more: bool,
     pub icons: HashMap<String, (u32, u32, Vec<u8>)>,
     pub enriched_summaries: HashMap<String, String>,
     pub project_modal: Option<ProjectModal>,
     pub modal_worker: Option<mpsc::Receiver<ModalUpdate>>,
     pub settings_category: SettingsCategory,
-    pub transfer: TransferTracker,
     pub status: String,
     pub pending_error: Option<String>,
     pub offset: usize,
@@ -736,11 +730,11 @@ pub struct Catalog {
     pub editing: Option<&'static str>,
     pub render_scale_text: String,
     worker: Option<mpsc::Receiver<Result<Reply, String>>>,
-    search_worker: Option<mpsc::Receiver<Result<Vec<Project>, String>>>,
+    search_worker: Option<mpsc::Receiver<Result<SearchPage<Project>, String>>>,
     icon_worker: Option<mpsc::Receiver<IconData>>,
     searches: crate::ha_launcher::search_queue::Queue<
         (Page, browser::SourceId, String, usize),
-        Vec<Project>,
+        SearchPage<Project>,
     >,
 }
 #[derive(Clone)]
@@ -844,7 +838,6 @@ impl Catalog {
             downloaded: vec![],
             downloading: None,
             downloading_title: String::new(),
-            downloading_size_mib: 4.8,
             progress: Arc::new(Mutex::new(0.0)),
             progress_stage: Arc::new(Mutex::new(String::new())),
             paused: Arc::new(AtomicBool::new(false)),
@@ -853,12 +846,12 @@ impl Catalog {
             page: Page::Play,
             query: String::new(),
             results: vec![],
+            has_more: false,
             icons: HashMap::new(),
             enriched_summaries: HashMap::new(),
             project_modal: None,
             modal_worker: None,
             settings_category: SettingsCategory::Overview,
-            transfer: TransferTracker::default(),
             status: String::new(),
             pending_error: None,
             offset: 0,
@@ -1220,7 +1213,10 @@ impl Catalog {
         let mut paths = Vec::new();
         for rel in &self.fm_selected {
             if is_cut && crate::ha_launcher::document_store::is_protected_root_folder(rel) {
-                self.status = trf("Built-in root folder '{rel}' cannot be moved.", &[("rel", rel)]);
+                self.status = trf(
+                    "Built-in root folder '{rel}' cannot be moved.",
+                    &[("rel", rel)],
+                );
                 return;
             }
             match crate::ha_launcher::document_store::resolve_fm_path(home, &game, rel) {
@@ -1233,6 +1229,7 @@ impl Catalog {
         }
         let count = paths.len();
         self.fm_clipboard = Some((paths, is_cut));
+        self.fm_selected.clear();
         let action = if is_cut { tr("Cut") } else { tr("Copied") };
         self.status = trf(
             "{action} {count} item(s) to clipboard. Open destination folder and tap Paste.",
@@ -1490,15 +1487,11 @@ impl Catalog {
                 }
             }
         }
-        if self.downloading.is_some() && self.busy() {
-            let frac = self.progress_fraction().clamp(0.0, 1.0);
-            let total = f64::from(self.downloading_size_mib.max(1.0));
-            self.transfer
-                .observe(total * f64::from(frac), self.is_paused());
-        }
         let reply = self.worker.as_ref().and_then(|rx| match rx.try_recv() {
             Ok(v) => Some(v),
-            Err(mpsc::TryRecvError::Disconnected) => Some(Err(tr("Launcher worker stopped").into())),
+            Err(mpsc::TryRecvError::Disconnected) => {
+                Some(Err(tr("Launcher worker stopped").into()))
+            }
             Err(_) => None,
         });
         if let Some(reply) = reply {
@@ -1525,7 +1518,9 @@ impl Catalog {
             .as_ref()
             .and_then(|rx| match rx.try_recv() {
                 Ok(v) => Some(v),
-                Err(mpsc::TryRecvError::Disconnected) => Some(Err(tr("Search worker stopped").into())),
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    Some(Err(tr("Search worker stopped").into()))
+                }
                 Err(_) => None,
             });
         if let Some(result) = result {
@@ -1769,6 +1764,9 @@ impl Catalog {
             let _ = tx.send(ModalUpdate::Finished);
         });
     }
+    pub fn searching(&self) -> bool {
+        self.searches.pending()
+    }
     pub fn search(&mut self, home: &Path) {
         self.request_search(home, true);
     }
@@ -1782,6 +1780,7 @@ impl Catalog {
         if !self.page.is_catalog() {
             return;
         }
+        self.has_more = false;
         if self.page == Page::Mods && self.query.trim().starts_with("https://") {
             self.searches.cancel_interest();
             if refresh {
@@ -1811,7 +1810,9 @@ impl Catalog {
         }
         self.start_search();
     }
-    fn show_results(&mut self, items: Vec<Project>) {
+    fn show_results(&mut self, page: SearchPage<Project>) {
+        let SearchPage { items, has_more } = page;
+        self.has_more = has_more;
         self.status = if self.page == Page::Shaders
             && items.is_empty()
             && self.config.shader_source == crate::ha_launcher::shader_catalog::Origin::Sunrise
@@ -1848,16 +1849,16 @@ impl Catalog {
             };
             let mut query = Query::new(&text, kind);
             query.offset = offset;
-            query.limit = 100;
+            query.limit = PAGE_SIZE + 1;
             query.everything = true;
             let result = if page == Page::Shaders && source == browser::SourceId::Modrinth {
-                query.everything = true;
-                browser::modrinth::search_shader_packs(&query)
+                browser::modrinth::search_shader_packs(&query).map(SearchPage::new)
             } else if page == Page::Packs
                 || (page == Page::Mods && source == browser::SourceId::Modrinth)
             {
-                query.everything = true;
-                browser::modrinth::Modrinth.search(&query)
+                browser::modrinth::Modrinth
+                    .search(&query)
+                    .map(SearchPage::new)
             } else {
                 // The mods the store says this build can't play are left out: native mods Compile
                 // v2 can't build, and Horizon mods of a kind this game doesn't run (WebAssembly).
@@ -1870,10 +1871,9 @@ impl Catalog {
                     NONE
                 };
                 browser::sunrise::Registry.search(&query).map(|found| {
-                    found
-                        .into_iter()
-                        .filter(|p| !hidden.contains(&p.id))
-                        .collect()
+                    let mut page = SearchPage::new(found);
+                    page.items.retain(|p| !hidden.contains(&p.id));
+                    page
                 })
             };
             let _ = tx.send(result);
@@ -1884,7 +1884,6 @@ impl Catalog {
         let game = self.config.game_home(home);
         self.downloading = Some((browser::SourceId::Sunrise, "https-import".into()));
         self.downloading_title = tr("Custom .smod Package").into();
-        self.downloading_size_mib = 2.4;
         self.paused.store(false, Ordering::Relaxed);
         self.cancelled.store(false, Ordering::Relaxed);
         *self.progress.lock().unwrap_or_else(|e| e.into_inner()) = 0.15;
@@ -1977,13 +1976,6 @@ impl Catalog {
         }
         self.downloading = Some((project.source, project.id.clone()));
         self.downloading_title = project.title.clone();
-        self.downloading_size_mib = match project.kind {
-            Kind::ResourcePack => 14.6,
-            Kind::Shader => 6.4,
-            Kind::Mod => 3.8,
-            _ => 5.0,
-        };
-        self.transfer.reset();
         self.failed = None;
         self.paused.store(false, Ordering::Relaxed);
         self.cancelled.store(false, Ordering::Relaxed);
@@ -2424,12 +2416,9 @@ fn install_modrinth_jar_fallback(
                 &[("title", &project.title)],
             )
         })?;
-    let file = version.file().ok_or_else(|| {
-        trf(
-            "{title} has no primary file.",
-            &[("title", &project.title)],
-        )
-    })?;
+    let file = version
+        .file()
+        .ok_or_else(|| trf("{title} has no primary file.", &[("title", &project.title)]))?;
     let staging = home.join("mod-browser/downloads");
     let title = trf(
         "Downloading {title} {version}",

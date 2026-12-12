@@ -1,6 +1,24 @@
 //! One background search, latest pending request, and a small short-lived cache.
 use std::time::{Duration, Instant};
 
+/// Ask the provider for one extra result to distinguish a full last page
+/// from a page that has a successor. Offsets always count provider rows.
+pub const PAGE_SIZE: usize = 24;
+
+#[derive(Clone)]
+pub struct SearchPage<T> {
+    pub items: Vec<T>,
+    pub has_more: bool,
+}
+
+impl<T> SearchPage<T> {
+    pub fn new(mut items: Vec<T>) -> Self {
+        let has_more = items.len() > PAGE_SIZE;
+        items.truncate(PAGE_SIZE);
+        Self { items, has_more }
+    }
+}
+
 pub struct Queue<K, V> {
     active: Option<K>,
     wanted: Option<K>,
@@ -50,6 +68,9 @@ impl<K: Clone + PartialEq, V: Clone> Queue<K, V> {
         }
         visible
     }
+    pub fn pending(&self) -> bool {
+        self.wanted.is_some()
+    }
     pub fn cancel_interest(&mut self) {
         self.wanted = None;
     }
@@ -58,6 +79,26 @@ impl<K: Clone + PartialEq, V: Clone> Queue<K, V> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn catalog_pages_do_not_repeat_the_lookahead_row() {
+        let all: Vec<_> = (0..48).collect();
+        let mut shown = vec![];
+        loop {
+            let page = SearchPage::new(
+                all.iter()
+                    .copied()
+                    .skip(shown.len())
+                    .take(PAGE_SIZE + 1)
+                    .collect(),
+            );
+            assert!(!page.items.is_empty());
+            shown.extend(page.items);
+            if !page.has_more {
+                break;
+            }
+        }
+        assert_eq!(shown, all);
+    }
     #[test]
     fn rapid_tabs_keep_one_search_and_only_the_latest_pending_request() {
         let mut q = Queue::new();
@@ -104,7 +145,9 @@ mod tests {
         let mut q = Queue::new();
         q.request(0, false);
         q.take_next();
+        assert!(q.pending());
         q.cancel_interest();
+        assert!(!q.pending());
         assert!(!q.finish(Some(0)));
         for key in 1..20 {
             q.request(key, false);
