@@ -1,5 +1,5 @@
 //! A native Rust installer and version screen, sharing the game's Vulkan renderer.
-use crate::ha_launcher::catalog::{Catalog, Page};
+use crate::ha_launcher::catalog::{Catalog, Page, SettingsCategory};
 use crate::ha_launcher::game::{self, Renderer};
 #[path = "chooser.rs"]
 mod chooser;
@@ -446,16 +446,14 @@ impl Launcher {
                 self.anim.trigger_page_transition();
             }
         } else if self.catalog.page == Page::Settings
-            && self.catalog.settings_category
-                != crate::ha_launcher::catalog::SettingsCategory::Overview
+            && self.catalog.settings_category != SettingsCategory::Overview
         {
-            self.catalog.settings_category = if self.catalog.settings_category
-                == crate::ha_launcher::catalog::SettingsCategory::Theme
-            {
-                crate::ha_launcher::catalog::SettingsCategory::Launcher
-            } else {
-                crate::ha_launcher::catalog::SettingsCategory::Overview
-            };
+            self.catalog.settings_category =
+                if self.catalog.settings_category == SettingsCategory::Theme {
+                    SettingsCategory::Launcher
+                } else {
+                    SettingsCategory::Overview
+                };
             self.catalog.scroll = 0.0;
             self.anim.trigger_page_transition();
         } else if self.catalog.page != Page::Play {

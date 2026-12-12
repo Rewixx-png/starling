@@ -1,5 +1,4 @@
 use super::*;
-use crate::ha_launcher::catalog::SettingsCategory;
 use crate::ha_launcher::client::{
     android_display::DisplayOption,
     osk::Output,
